@@ -1,0 +1,8 @@
+{
+    "files.associations": {
+        "logger.h": "c",
+        "hello.h": "c",
+        "config-file.h": "c",
+        "stdlib.h": "c"
+    }
+}
