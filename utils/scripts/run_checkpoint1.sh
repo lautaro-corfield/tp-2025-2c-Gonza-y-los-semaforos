@@ -10,6 +10,24 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+preclean() {
+    echo "--- Pre-clean: matando procesos previos de master/storage/worker/query_control ---"
+    for bin in "$REPO_DIR/master/bin/master" \
+               "$REPO_DIR/storage/bin/storage" \
+               "$REPO_DIR/worker/bin/worker" \
+               "$REPO_DIR/query_control/bin/query_control"; do
+        mapfile -t PIDS < <(pgrep -f "^${bin}$" 2>/dev/null || true)
+        if [[ ${#PIDS[@]} -gt 0 ]]; then
+            for pid in "${PIDS[@]}"; do
+                echo "Matando $bin (PID: $pid)"
+                kill "$pid" 2>/dev/null || true
+                sleep 0.2
+                kill -9 "$pid" 2>/dev/null || true
+            done
+        fi
+    done
+}
+
 # --- Función de Limpieza ---
 cleanup() {
     echo ""
@@ -28,6 +46,7 @@ trap cleanup EXIT
 
 # --- Compilación ---
 echo "--- Compilando todos los módulos ---"
+preclean
 (cd "$REPO_DIR/utils" && make)
 (cd "$REPO_DIR/storage" && make)
 (cd "$REPO_DIR/master" && make)
@@ -65,4 +84,3 @@ echo ""
 echo "--- Prueba finalizada ---"
 echo "Puedes revisar los archivos .log en los directorios de cada módulo para ver el resultado."
 echo ""
-

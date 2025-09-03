@@ -253,6 +253,13 @@ static void manejar_worker(int fd, const char* worker_id) {
 
     if (last_qid >= 0) {
         log_info(g_logger, "## Se desconecta el Worker %s - Se finaliza la Query %d - Cantidad total de Workers: %d", worker_id_copy, last_qid, cant);
+        // Notificar al QC que la Query finaliza con error por desconexión del Worker
+        qc_t* dest = buscar_qc_por_id(last_qid);
+        if (dest) {
+            char out[256];
+            snprintf(out, sizeof(out), PROTO_QC_FIN "%s", "WORKER_DOWN");
+            enviar_mensaje(out, dest->fd);
+        }
     } else {
         log_info(g_logger, "## Se desconecta el Worker %s - Cantidad total de Workers: %d", worker_id_copy, cant);
     }
