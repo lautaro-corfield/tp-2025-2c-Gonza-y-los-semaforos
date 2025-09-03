@@ -26,7 +26,7 @@ typedef struct {
     char prioridad[32];
 } qc_t;
 
-static void finalizar();
+
 static void* atender_conexion(void* arg);
 static void manejar_qc(int fd);
 static void manejar_worker(int fd, const char* worker_id);
@@ -80,7 +80,7 @@ int main(int argc, char* argv[]) {
     // Nunca se llega
     liberar_conexion(server_fd);
     config_destroy(config);
-    finalizar();
+    
     return 0;
 }
 
@@ -284,5 +284,4 @@ static void liberar_worker(worker_t* w) {
     w->busy = false; w->current_qid = -1;
 }
 
-static void finalizar(){
-}
+

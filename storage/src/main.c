@@ -5,7 +5,7 @@
 #include <commons/log.h>
 #include <string.h>
 
-static void finalizar();
+
 
 int main(int argc, char* argv[]) {
     t_log* logger = iniciar_logger("storage.log", "STORAGE", true, LOG_LEVEL_INFO);
@@ -51,9 +51,8 @@ int main(int argc, char* argv[]) {
     liberar_conexion(server_fd);
     config_destroy(config);
 
-    finalizar();
+    
     return 0;
 }
 
-static void finalizar(){
-}
+
