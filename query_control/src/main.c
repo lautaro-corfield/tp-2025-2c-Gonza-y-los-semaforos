@@ -5,14 +5,10 @@
 #include <utils/logger.h>
 #include <utils/config-file.h>
 #include <utils/comunication/comunication.h>
+#include <utils/protocol.h>
+#include <utils/keys.h>
 
-// --- Constantes de Protocolo ---
-#define PROTO_HANDSHAKE_QC "HANDSHAKE_QC"
-#define PROTO_HANDSHAKE_OK "HANDSHAKE_OK"
-#define PROTO_PATH_QUERY "PATH_QUERY:"
-#define PROTO_PRIORIDAD "PRIORIDAD:"
-#define PROTO_QC_READ "QC_READ:"
-#define PROTO_QC_FIN "QC_FIN:"
+// Constantes y helpers movidos a utils/protocol.h
 
 // --- Prototipos de Funciones ---
 typedef struct {
@@ -67,8 +63,8 @@ static bool inicializar(qc_resources_t* res, const char* path_config) {
 }
 
 static bool conectar_y_handshake(qc_resources_t* res) {
-    const char* ip_master = obtener_valor_string_config(res->config, "IP_MASTER");
-    const char* puerto_master = obtener_valor_string_config(res->config, "PUERTO_MASTER");
+    const char* ip_master = obtener_valor_string_config(res->config, KEY_IP_MASTER);
+    const char* puerto_master = obtener_valor_string_config(res->config, KEY_PUERTO_MASTER);
 
     res->socket_master = crear_conexion(ip_master, puerto_master);
     if (res->socket_master < 0) {
@@ -102,7 +98,7 @@ static void enviar_datos_query(int socket, const char* path_query, const char* p
 }
 
 static void procesar_mensaje_master(const char* msg, t_log* logger, bool* finalizada) {
-    if (strncmp(msg, PROTO_QC_READ, strlen(PROTO_QC_READ)) == 0) {
+    if (proto_payload_if_prefixed(msg, PROTO_QC_READ)) {
         const char* data_inicio = msg + strlen(PROTO_QC_READ);
         const char* separador = strchr(data_inicio, ':');
         if (separador) {
@@ -114,7 +110,7 @@ static void procesar_mensaje_master(const char* msg, t_log* logger, bool* finali
         } else {
             log_warning(logger, "Formato de mensaje QC_READ inválido: %s", msg);
         }
-    } else if (strncmp(msg, PROTO_QC_FIN, strlen(PROTO_QC_FIN)) == 0) {
+    } else if (proto_payload_if_prefixed(msg, PROTO_QC_FIN)) {
         const char* motivo = msg + strlen(PROTO_QC_FIN);
         log_info(logger, "## Query Finalizada - %s", motivo);
         *finalizada = true;

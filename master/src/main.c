@@ -5,6 +5,8 @@
 #include <utils/hello.h>
 #include <utils/logger.h>
 #include <utils/config-file.h>
+#include <utils/protocol.h>
+#include <utils/keys.h>
 #include <utils/comunication/comunication.h>
 #include <commons/log.h>
 #include <stdbool.h>
@@ -49,7 +51,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    char* puerto_escucha = obtener_valor_string_config(config, "PUERTO_ESCUCHA");
+    char* puerto_escucha = obtener_valor_string_config(config, KEY_PUERTO_ESCUCHA);
 
     g_logger = iniciar_logger("master.log", "MASTER", true, LOG_LEVEL_INFO);
     saludar("master");
@@ -91,17 +93,17 @@ static void* atender_conexion(void* arg) {
     char* msg = recibir_mensaje(fd);
     if (!msg) { liberar_conexion(fd); return NULL; }
 
-    if (strcmp(msg, "HANDSHAKE_QC") == 0) {
-        enviar_mensaje("HANDSHAKE_OK", fd);
+    if (strcmp(msg, PROTO_HANDSHAKE_QC) == 0) {
+        enviar_mensaje(PROTO_HANDSHAKE_OK, fd);
         free(msg);
         manejar_qc(fd);
         return NULL;
     }
 
-    if (strncmp(msg, "HANDSHAKE_WORKER", 16) == 0) {
+    if (strncmp(msg, PROTO_HANDSHAKE_WORKER, 16) == 0) {
         const char* worker_id = NULL;
         if (msg[16] == ':' && msg[17] != '\0') worker_id = msg + 17; else worker_id = "0";
-        enviar_mensaje("HANDSHAKE_OK", fd);
+        enviar_mensaje(PROTO_HANDSHAKE_OK, fd);
         manejar_worker(fd, worker_id);
         free(msg);
         return NULL;
@@ -125,8 +127,10 @@ static void manejar_qc(int fd) {
     char* path_query_msg = recibir_mensaje(fd);
     char* prioridad_msg = recibir_mensaje(fd);
 
-    const char* path_query = (path_query_msg && strncmp(path_query_msg, "PATH_QUERY:", 11) == 0) ? (path_query_msg + 11) : "/home/utnso/queries/demo.sql";
-    const char* prioridad = (prioridad_msg && strncmp(prioridad_msg, "PRIORIDAD:", 10) == 0) ? (prioridad_msg + 10) : "1";
+    const char* path_query = path_query_msg ? proto_payload_if_prefixed(path_query_msg, PROTO_PATH_QUERY) : NULL;
+    const char* prioridad = prioridad_msg ? proto_payload_if_prefixed(prioridad_msg, PROTO_PRIORIDAD) : NULL;
+    if (!path_query) path_query = "/home/utnso/queries/demo.sql";
+    if (!prioridad) prioridad = "1";
 
     // Asignar ID y registrar QC
     pthread_mutex_lock(&g_mutex);
@@ -195,7 +199,7 @@ static void manejar_worker(int fd, const char* worker_id) {
     while (1) {
         char* msg = recibir_mensaje(fd);
         if (!msg) break;
-        if (strncmp(msg, "READ:", 5) == 0) {
+        if (strncmp(msg, PROTO_READ, 5) == 0) {
             char* p = msg + 5; // id
             int qid = atoi(p);
             char* sep1 = strchr(p, ':');
@@ -204,12 +208,12 @@ static void manejar_worker(int fd, const char* worker_id) {
                 qc_t* dest = buscar_qc_por_id(qid);
                 if (dest) {
                     char out[1200];
-                    snprintf(out, sizeof(out), "QC_READ:%s", rest);
+                    snprintf(out, sizeof(out), PROTO_QC_READ "%s", rest);
                     enviar_mensaje(out, dest->fd);
                     log_info(g_logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %s al Query Control", qid, w->id);
                 }
             }
-        } else if (strncmp(msg, "FIN:", 4) == 0) {
+        } else if (strncmp(msg, PROTO_FIN, 4) == 0) {
             char* p = msg + 4; // id
             int qid = atoi(p);
             char* sep = strchr(p, ':');
@@ -217,7 +221,7 @@ static void manejar_worker(int fd, const char* worker_id) {
             qc_t* dest = buscar_qc_por_id(qid);
             if (dest) {
                 char out[256];
-                snprintf(out, sizeof(out), "QC_FIN:%s", motivo);
+                snprintf(out, sizeof(out), PROTO_QC_FIN "%s", motivo);
                 enviar_mensaje(out, dest->fd);
             }
             // Marcar worker libre y asignar siguiente pendiente si hay
@@ -278,9 +282,9 @@ static qc_t* buscar_qc_por_id(int qid) {
 static void asignar_query_a_worker(worker_t* w, qc_t* q) {
     if (!w || !q) return;
     char buffer_msg[1200];
-    snprintf(buffer_msg, sizeof(buffer_msg), "QUERY_ID:%d", q->query_id);
+    snprintf(buffer_msg, sizeof(buffer_msg), PROTO_QUERY_ID "%d", q->query_id);
     enviar_mensaje(buffer_msg, w->fd);
-    snprintf(buffer_msg, sizeof(buffer_msg), "PATH_QUERY:%s", q->path);
+    snprintf(buffer_msg, sizeof(buffer_msg), PROTO_PATH_QUERY "%s", q->path);
     enviar_mensaje(buffer_msg, w->fd);
     w->busy = true;
     w->current_qid = q->query_id;
@@ -291,4 +295,3 @@ static void liberar_worker(worker_t* w) {
     if (!w) return;
     w->busy = false; w->current_qid = -1;
 }
-

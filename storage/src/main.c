@@ -2,6 +2,8 @@
 #include <utils/logger.h>
 #include <utils/config-file.h>
 #include <utils/comunication/comunication.h>
+#include <utils/protocol.h>
+#include <utils/keys.h>
 #include <commons/log.h>
 #include <string.h>
 
@@ -17,8 +19,8 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    char* puerto_escucha = obtener_valor_string_config(config, "PUERTO_ESCUCHA");
-    char* valor_tb = obtener_valor_string_config(config, "TAMANIO_BLOQUE");
+    char* puerto_escucha = obtener_valor_string_config(config, KEY_PUERTO_ESCUCHA);
+    char* valor_tb = obtener_valor_string_config(config, KEY_TAMANIO_BLOQUE);
     int tamanio_bloque = valor_tb ? atoi(valor_tb) : 4096; // default
 
     int server_fd = iniciar_servidor(NULL, puerto_escucha);
@@ -37,9 +39,9 @@ int main(int argc, char* argv[]) {
     }
 
     char* msg = recibir_mensaje(cliente_fd);
-    if (msg && strcmp(msg, "GET_BLOCK_SIZE") == 0) {
+    if (msg && strcmp(msg, PROTO_GET_BLOCK_SIZE) == 0) {
         char resp[64];
-        snprintf(resp, sizeof(resp), "BLOCK_SIZE:%d", tamanio_bloque);
+        snprintf(resp, sizeof(resp), PROTO_BLOCK_SIZE "%d", tamanio_bloque);
         enviar_mensaje(resp, cliente_fd);
         log_info(logger, "Atendida solicitud de tamaño de bloque: %d", tamanio_bloque);
     } else {
@@ -54,5 +56,4 @@ int main(int argc, char* argv[]) {
     
     return 0;
 }
-
 
