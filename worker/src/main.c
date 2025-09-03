@@ -28,12 +28,12 @@ int main(int argc, char* argv[]) {
 
     if (!inicializar(&resources, argc, argv)) {
         liberar_recursos(&resources);
-        return EXIT_FAILURE;
+        abort();
     }
 
     if (!conectar_a_servidores(&resources)) {
         liberar_recursos(&resources);
-        return EXIT_FAILURE;
+        abort();
     }
 
     // En el futuro, aquí iría el bucle principal de procesamiento de queries.

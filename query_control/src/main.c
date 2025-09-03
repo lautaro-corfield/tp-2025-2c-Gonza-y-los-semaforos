@@ -31,19 +31,19 @@ static void liberar_recursos(qc_resources_t* res);
 int main(int argc, char* argv[]) {
     if (argc != 4) {
         fprintf(stderr, "Uso: %s [archivo_config] [archivo_query] [prioridad]\n", argv[0]);
-        return EXIT_FAILURE;
+        abort();
     }
 
     qc_resources_t resources = {0};
 
     if (!inicializar(&resources, argv[1])) {
         liberar_recursos(&resources);
-        return EXIT_FAILURE;
+        abort();
     }
 
     if (!conectar_y_handshake(&resources)) {
         liberar_recursos(&resources);
-        return EXIT_FAILURE;
+        abort();
     }
 
     enviar_datos_query(resources.socket_master, argv[2], argv[3], resources.logger);
