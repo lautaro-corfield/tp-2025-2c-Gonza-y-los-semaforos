@@ -159,7 +159,11 @@ static void manejar_qc(int fd) {
     pthread_mutex_lock(&g_mutex);
     for (int i = 0; i < list_size(g_qcs); ++i) {
         qc_t* it = list_get(g_qcs, i);
-        if (it->fd == fd) { list_remove(g_qcs, i); break; }
+        if (it->fd == fd) {
+            qc_t* qc_a_liberar = list_remove(g_qcs, i);
+            free(qc_a_liberar);
+            break;
+        }
     }
     pthread_mutex_unlock(&g_mutex);
     liberar_conexion(fd);
@@ -230,14 +234,17 @@ static void manejar_worker(int fd, const char* worker_id) {
     pthread_mutex_lock(&g_mutex);
     for (int i = 0; i < list_size(g_workers); ++i) {
         worker_t* it = list_get(g_workers, i);
-        if (it->fd == fd) { list_remove(g_workers, i); break; }
+        if (it->fd == fd) {
+            worker_t* w_a_liberar = list_remove(g_workers, i);
+            free(w_a_liberar);
+            break;
+        }
     }
     cant = list_size(g_workers);
     pthread_mutex_unlock(&g_mutex);
 
     log_info(g_logger, "## Se desconecta el Worker %s - Cantidad total de Workers: %d", w->id, cant);
     liberar_conexion(fd);
-    free(w);
 }
 
 static worker_t* tomar_worker_libre() {

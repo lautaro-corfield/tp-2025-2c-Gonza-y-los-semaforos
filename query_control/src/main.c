@@ -15,9 +15,17 @@
 #define PROTO_QC_FIN "QC_FIN:"
 
 // --- Prototipos de Funciones ---
-static void enviar_mensaje_dinamico(int socket, const char* prefijo, const char* valor);
-static void procesar_mensaje_master(const char* msg, t_log* logger, bool* finalizada);
-static void procesar_lectura(const char* msg, t_log* logger);
+typedef struct {
+    t_log* logger;
+    t_config* config;
+    int socket_master;
+} qc_resources_t;
+
+static bool inicializar(qc_resources_t* res, const char* path_config);
+static bool conectar_y_handshake(qc_resources_t* res);
+static void enviar_datos_query(int socket, const char* path_query, const char* prioridad, t_log* logger);
+static void procesar_respuestas_del_master(int socket, t_log* logger);
+static void liberar_recursos(qc_resources_t* res);
 
 // --- Main ---
 int main(int argc, char* argv[]) {
@@ -26,89 +34,86 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    const char* path_config = argv[1];
-    const char* path_query = argv[2];
-    const char* prioridad = argv[3];
+    qc_resources_t resources = {0};
 
-    t_log* logger = iniciar_logger("query_control.log", "QUERY_CONTROL", true, LOG_LEVEL_INFO);
-    t_config* config = iniciar_config(path_config);
-
-    if (!config) {
-        log_error(logger, "No se pudo abrir el archivo de configuración en: %s", path_config);
-        log_destroy(logger);
+    if (!inicializar(&resources, argv[1])) {
+        liberar_recursos(&resources);
         return EXIT_FAILURE;
     }
 
-    const char* ip_master = obtener_valor_string_config(config, "IP_MASTER");
-    const char* puerto_master = obtener_valor_string_config(config, "PUERTO_MASTER");
-
-    int socket_master = crear_conexion(ip_master, puerto_master);
-    if (socket_master < 0) {
-        log_error(logger, "Fallo la conexión al Master (%s:%s)", ip_master, puerto_master);
-        config_destroy(config);
-        log_destroy(logger);
+    if (!conectar_y_handshake(&resources)) {
+        liberar_recursos(&resources);
         return EXIT_FAILURE;
     }
 
-    enviar_mensaje(PROTO_HANDSHAKE_QC, socket_master);
-    char* respuesta = recibir_mensaje(socket_master);
-    if (respuesta && strcmp(respuesta, PROTO_HANDSHAKE_OK) == 0) {
-        log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
-    } else {
-        log_error(logger, "Handshake con Master fallido. Respuesta recibida: %s", respuesta ? respuesta : "ninguna");
-        free(respuesta);
-        liberar_conexion(socket_master);
-        config_destroy(config);
-        log_destroy(logger);
-        return EXIT_FAILURE;
-    }
-    free(respuesta);
+    enviar_datos_query(resources.socket_master, argv[2], argv[3], resources.logger);
+    procesar_respuestas_del_master(resources.socket_master, resources.logger);
 
-    log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %s", path_query, prioridad);
-    enviar_mensaje_dinamico(socket_master, PROTO_PATH_QUERY, path_query);
-    enviar_mensaje_dinamico(socket_master, PROTO_PRIORIDAD, prioridad);
-
-    bool finalizada = false;
-    while (!finalizada) {
-        char* msg = recibir_mensaje(socket_master);
-        if (!msg) {
-            log_error(logger, "El Master se ha desconectado inesperadamente.");
-            break;
-        }
-        procesar_mensaje_master(msg, logger, &finalizada);
-        free(msg);
-    }
-
-    liberar_conexion(socket_master);
-    config_destroy(config);
-    log_destroy(logger);
-
+    liberar_recursos(&resources);
     return EXIT_SUCCESS;
 }
 
 // --- Implementación de Funciones ---
 
-static void enviar_mensaje_dinamico(int socket, const char* prefijo, const char* valor) {
-    size_t prefijo_len = strlen(prefijo);
-    size_t valor_len = strlen(valor);
-    char* buffer_msg = malloc(prefijo_len + valor_len + 1);
+static bool inicializar(qc_resources_t* res, const char* path_config) {
+    res->logger = iniciar_logger("query_control.log", "QUERY_CONTROL", true, LOG_LEVEL_INFO);
+    res->config = iniciar_config(path_config);
 
-    if (!buffer_msg) {
-        perror("malloc failed");
-        return;
+    if (!res->config) {
+        log_error(res->logger, "No se pudo abrir el archivo de configuración en: %s", path_config);
+        return false;
+    }
+    return true;
+}
+
+static bool conectar_y_handshake(qc_resources_t* res) {
+    const char* ip_master = obtener_valor_string_config(res->config, "IP_MASTER");
+    const char* puerto_master = obtener_valor_string_config(res->config, "PUERTO_MASTER");
+
+    res->socket_master = crear_conexion(ip_master, puerto_master);
+    if (res->socket_master < 0) {
+        log_error(res->logger, "Fallo la conexión al Master (%s:%s)", ip_master, puerto_master);
+        return false;
     }
 
-    memcpy(buffer_msg, prefijo, prefijo_len);
-    memcpy(buffer_msg + prefijo_len, valor, valor_len);
-    buffer_msg[prefijo_len + valor_len] = '\0';
+    enviar_mensaje(PROTO_HANDSHAKE_QC, res->socket_master);
+    char* respuesta = recibir_mensaje(res->socket_master);
+    if (!respuesta || strcmp(respuesta, PROTO_HANDSHAKE_OK) != 0) {
+        log_error(res->logger, "Handshake con Master fallido. Respuesta recibida: %s", respuesta ? respuesta : "ninguna");
+        free(respuesta);
+        return false;
+    }
 
+    log_info(res->logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
+    free(respuesta);
+    return true;
+}
+
+static void enviar_datos_query(int socket, const char* path_query, const char* prioridad, t_log* logger) {
+    char buffer_msg[1024]; // Buffer para construir mensajes
+
+    log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %s", path_query, prioridad);
+
+    snprintf(buffer_msg, sizeof(buffer_msg), "%s%s", PROTO_PATH_QUERY, path_query);
     enviar_mensaje(buffer_msg, socket);
-    free(buffer_msg);
+
+    snprintf(buffer_msg, sizeof(buffer_msg), "%s%s", PROTO_PRIORIDAD, prioridad);
+    enviar_mensaje(buffer_msg, socket);
 }
 
 static void procesar_mensaje_master(const char* msg, t_log* logger, bool* finalizada) {
     if (strncmp(msg, PROTO_QC_READ, strlen(PROTO_QC_READ)) == 0) {
-        procesar_lectura(msg, logger);
+        const char* data_inicio = msg + strlen(PROTO_QC_READ);
+        const char* separador = strchr(data_inicio, ':');
+        if (separador) {
+            char* file_tag = strndup(data_inicio, separador - data_inicio);
+            char* contenido = strdup(separador + 1);
+            log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", file_tag, contenido);
+            free(file_tag);
+            free(contenido);
+        } else {
+            log_warning(logger, "Formato de mensaje QC_READ inválido: %s", msg);
+        }
     } else if (strncmp(msg, PROTO_QC_FIN, strlen(PROTO_QC_FIN)) == 0) {
         const char* motivo = msg + strlen(PROTO_QC_FIN);
         log_info(logger, "## Query Finalizada - %s", motivo);
@@ -118,29 +123,21 @@ static void procesar_mensaje_master(const char* msg, t_log* logger, bool* finali
     }
 }
 
-static void procesar_lectura(const char* msg, t_log* logger) {
-    const char* data_inicio = msg + strlen(PROTO_QC_READ);
-    const char* separador = strchr(data_inicio, ':');
-
-    if (!separador) {
-        log_warning(logger, "Formato de mensaje QC_READ inválido: %s", msg);
-        return;
+static void procesar_respuestas_del_master(int socket, t_log* logger) {
+    bool finalizada = false;
+    while (!finalizada) {
+        char* msg = recibir_mensaje(socket);
+        if (!msg) {
+            log_error(logger, "El Master se ha desconectado inesperadamente.");
+            break;
+        }
+        procesar_mensaje_master(msg, logger, &finalizada);
+        free(msg);
     }
+}
 
-    // Duplicamos las partes para no modificar el buffer original
-    // y para poder loguearlas de forma segura.
-    char* file_tag = strndup(data_inicio, separador - data_inicio);
-    char* contenido = strdup(separador + 1);
-
-    if (!file_tag || !contenido) {
-        perror("strdup failed");
-        free(file_tag);
-        free(contenido);
-        return;
-    }
-
-    log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", file_tag, contenido);
-
-    free(file_tag);
-    free(contenido);
+static void liberar_recursos(qc_resources_t* res) {
+    if (res->socket_master > 0) liberar_conexion(res->socket_master);
+    if (res->config) config_destroy(res->config);
+    if (res->logger) log_destroy(res->logger);
 }
