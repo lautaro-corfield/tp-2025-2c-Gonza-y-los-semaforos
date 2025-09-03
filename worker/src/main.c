@@ -50,6 +50,8 @@ static bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
     saludar("worker");
     res->logger = iniciar_logger("worker.log", "WORKER", true, LOG_LEVEL_INFO);
     res->config = iniciar_config("src/.config");
+    res->master_fd = -1;
+    res->storage_fd = -1;
     res->worker_id = (argc > 1) ? argv[1] : "0";
 
     if (!res->config) {

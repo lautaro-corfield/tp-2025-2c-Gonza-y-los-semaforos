@@ -231,6 +231,10 @@ static void manejar_worker(int fd, const char* worker_id) {
     }
 
     // Desconexión del worker
+    char worker_id_copy[64];
+    snprintf(worker_id_copy, sizeof(worker_id_copy), "%s", w->id);
+    int last_qid = w->current_qid;
+
     pthread_mutex_lock(&g_mutex);
     for (int i = 0; i < list_size(g_workers); ++i) {
         worker_t* it = list_get(g_workers, i);
@@ -243,7 +247,11 @@ static void manejar_worker(int fd, const char* worker_id) {
     cant = list_size(g_workers);
     pthread_mutex_unlock(&g_mutex);
 
-    log_info(g_logger, "## Se desconecta el Worker %s - Cantidad total de Workers: %d", w->id, cant);
+    if (last_qid >= 0) {
+        log_info(g_logger, "## Se desconecta el Worker %s - Se finaliza la Query %d - Cantidad total de Workers: %d", worker_id_copy, last_qid, cant);
+    } else {
+        log_info(g_logger, "## Se desconecta el Worker %s - Cantidad total de Workers: %d", worker_id_copy, cant);
+    }
     liberar_conexion(fd);
 }
 
@@ -283,5 +291,4 @@ static void liberar_worker(worker_t* w) {
     if (!w) return;
     w->busy = false; w->current_qid = -1;
 }
-
 
