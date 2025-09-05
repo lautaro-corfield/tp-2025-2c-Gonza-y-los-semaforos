@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <netdb.h>
 #include <arpa/inet.h>
+#include <stdint.h>
 
 // ------------------------ Helpers internos ------------------------
 
@@ -35,19 +36,19 @@ static int _recibir_todo(int fd, void* data, int bytes) {
 }
 
 static void* _serializar_paquete(const t_paquete* paquete, int* bytes_out) {
-    // Layout: [op_code][buffer.size][buffer.stream]
-    int bytes = (int)sizeof(int) + (int)sizeof(int) + paquete->buffer->size;
+    // Layout: [op_code(uint8_t)][buffer.size(uint32_t)][buffer.stream]
+    int bytes = (int)sizeof(uint8_t) + (int)sizeof(uint32_t) + (int)paquete->buffer->size;
     void* magic = malloc((size_t)bytes);
     int offset = 0;
 
-    memcpy((char*)magic + offset, &paquete->codigo_operacion, sizeof(int));
-    offset += (int)sizeof(int);
+    memcpy((char*)magic + offset, &paquete->codigo_operacion, sizeof(uint8_t));
+    offset += (int)sizeof(uint8_t);
 
-    memcpy((char*)magic + offset, &paquete->buffer->size, sizeof(int));
-    offset += (int)sizeof(int);
+    memcpy((char*)magic + offset, &paquete->buffer->size, sizeof(uint32_t));
+    offset += (int)sizeof(uint32_t);
 
     memcpy((char*)magic + offset, paquete->buffer->stream, (size_t)paquete->buffer->size);
-    offset += paquete->buffer->size;
+    offset += (int)paquete->buffer->size;
 
     if (bytes_out) *bytes_out = bytes;
     return magic;
@@ -154,21 +155,21 @@ char* recibir_mensaje(int socket_fd) {
     void* stream = recibir_buffer(&size_stream, socket_fd);
     if (!stream) return NULL;
 
-    // stream = [tamanio(int)][mensaje]
-    if (size_stream < (int)sizeof(int)) {
+    // stream = [tamanio(uint32_t)][mensaje]
+    if (size_stream < (int)sizeof(uint32_t)) {
         free(stream);
         return NULL;
     }
 
-    int len = 0;
-    memcpy(&len, stream, sizeof(int));
-    if (len < 0 || (int)sizeof(int) + len > size_stream) {
+    uint32_t len = 0;
+    memcpy(&len, stream, sizeof(uint32_t));
+    if ((int)sizeof(uint32_t) + (int)len > size_stream) {
         free(stream);
         return NULL;
     }
 
     char* str = malloc((size_t)len + 1);
-    memcpy(str, (char*)stream + sizeof(int), (size_t)len);
+    memcpy(str, (char*)stream + sizeof(uint32_t), (size_t)len);
     str[len] = '\0';
     free(stream);
     return str;
@@ -178,9 +179,10 @@ char* recibir_mensaje(int socket_fd) {
 
 t_paquete* crear_paquete(op_code codigo) {
     t_paquete* paquete = malloc(sizeof(t_paquete));
-    paquete->codigo_operacion = codigo;
+    paquete->codigo_operacion = (uint8_t)codigo;
     paquete->buffer = malloc(sizeof(t_buffer));
     paquete->buffer->size = 0;
+    paquete->buffer->offset = 0;
     paquete->buffer->stream = NULL;
     return paquete;
 }
@@ -191,24 +193,26 @@ t_paquete* crear_paquete(op_code codigo) {
 void agregar_a_paquete(t_paquete* paquete, const void* valor, int tamanio) {
     if (tamanio <= 0) return;
 
-    // Nuevo stream = [stream actual][tamanio(int)][valor]
-    int nuevo_size = paquete->buffer->size + (int)sizeof(int) + tamanio;
+    // Nuevo stream = [stream actual][tamanio(uint32_t)][valor]
+    uint32_t nuevo_size = paquete->buffer->size + (uint32_t)sizeof(uint32_t) + (uint32_t)tamanio;
     void* nuevo_stream = malloc((size_t)nuevo_size);
 
-    int offset = 0;
+    uint32_t offset = 0;
     if (paquete->buffer->stream && paquete->buffer->size > 0) {
         memcpy((char*)nuevo_stream + offset, paquete->buffer->stream, (size_t)paquete->buffer->size);
         offset += paquete->buffer->size;
     }
 
-    memcpy((char*)nuevo_stream + offset, &tamanio, sizeof(int));
-    offset += (int)sizeof(int);
+    uint32_t tam_u32 = (uint32_t)tamanio;
+    memcpy((char*)nuevo_stream + offset, &tam_u32, sizeof(uint32_t));
+    offset += (uint32_t)sizeof(uint32_t);
     memcpy((char*)nuevo_stream + offset, valor, (size_t)tamanio);
-    offset += tamanio;
+    offset += (uint32_t)tamanio;
 
     free(paquete->buffer->stream);
     paquete->buffer->stream = nuevo_stream;
     paquete->buffer->size = nuevo_size;
+    paquete->buffer->offset = 0; // Reset offset after modification
 }
 
 void enviar_paquete(t_paquete* paquete, int socket_fd) {
@@ -230,25 +234,24 @@ void eliminar_paquete(t_paquete* paquete) {
 // ------------------------ Recepciones genéricas ------------------------
 
 int recibir_operacion(int socket_fd) {
-    int cod_op;
-    int res = _recibir_todo(socket_fd, &cod_op, (int)sizeof(int));
+    uint8_t cod_op;
+    int res = _recibir_todo(socket_fd, &cod_op, (int)sizeof(uint8_t));
     if (res <= 0) return -1; // error o desconexión
-    return cod_op;
+    return (int)cod_op;
 }
 
 void* recibir_buffer(int* size, int socket_fd) {
-    int tam = 0;
-    if (_recibir_todo(socket_fd, &tam, (int)sizeof(int)) <= 0) return NULL;
-    if (tam < 0) return NULL;
+    uint32_t tam = 0;
+    if (_recibir_todo(socket_fd, &tam, (int)sizeof(uint32_t)) <= 0) return NULL;
     void* buffer = NULL;
     if (tam > 0) {
         buffer = malloc((size_t)tam);
-        if (_recibir_todo(socket_fd, buffer, tam) <= 0) {
+        if (_recibir_todo(socket_fd, buffer, (int)tam) <= 0) {
             free(buffer);
             return NULL;
         }
     }
-    if (size) *size = tam;
+    if (size) *size = (int)tam;
     return buffer;
 }
 
@@ -263,17 +266,87 @@ t_list* recibir_paquete(int socket_fd) {
     t_list* valores = list_create();
     int offset = 0;
     while (offset < size_stream) {
-        int tamanio = 0;
-        memcpy(&tamanio, (char*)stream + offset, sizeof(int));
-        offset += (int)sizeof(int);
+        uint32_t tamanio = 0;
+        memcpy(&tamanio, (char*)stream + offset, sizeof(uint32_t));
+        offset += (int)sizeof(uint32_t);
 
         void* valor = malloc((size_t)tamanio);
         memcpy(valor, (char*)stream + offset, (size_t)tamanio);
-        offset += tamanio;
+        offset += (int)tamanio;
 
         list_add(valores, valor);
     }
 
     free(stream);
     return valores;
+}
+
+// ------------------------ Buffer Utilities - Según guía UTN ------------------------
+
+t_buffer* buffer_create(uint32_t size) {
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    if (!buffer) return NULL;
+    
+    buffer->size = size;
+    buffer->offset = 0;
+    buffer->stream = malloc(size);
+    if (!buffer->stream && size > 0) {
+        free(buffer);
+        return NULL;
+    }
+    
+    return buffer;
+}
+
+void buffer_destroy(t_buffer* buffer) {
+    if (!buffer) return;
+    free(buffer->stream);
+    free(buffer);
+}
+
+void buffer_add(t_buffer* buffer, const void* data, uint32_t size) {
+    if (!buffer || !data || size == 0) return;
+    if (buffer->offset + size > buffer->size) return; // Buffer overflow protection
+    
+    memcpy((char*)buffer->stream + buffer->offset, data, size);
+    buffer->offset += size;
+}
+
+void buffer_read(t_buffer* buffer, void* data, uint32_t size) {
+    if (!buffer || !data || size == 0) return;
+    if (buffer->offset + size > buffer->size) return; // Buffer overflow protection
+    
+    memcpy(data, (char*)buffer->stream + buffer->offset, size);
+    buffer->offset += size;
+}
+
+void buffer_add_uint32(t_buffer* buffer, uint32_t value) {
+    buffer_add(buffer, &value, sizeof(uint32_t));
+}
+
+uint32_t buffer_read_uint32(t_buffer* buffer) {
+    uint32_t value = 0;
+    buffer_read(buffer, &value, sizeof(uint32_t));
+    return value;
+}
+
+void buffer_add_string(t_buffer* buffer, const char* string) {
+    if (!buffer || !string) return;
+    
+    uint32_t length = (uint32_t)strlen(string) + 1; // Incluye terminador nulo
+    buffer_add_uint32(buffer, length);
+    buffer_add(buffer, string, length);
+}
+
+char* buffer_read_string(t_buffer* buffer) {
+    if (!buffer) return NULL;
+    
+    uint32_t length = buffer_read_uint32(buffer);
+    if (length == 0) return NULL;
+    
+    char* string = malloc(length);
+    if (!string) return NULL;
+    
+    buffer_read(buffer, string, length);
+    return string;
 }

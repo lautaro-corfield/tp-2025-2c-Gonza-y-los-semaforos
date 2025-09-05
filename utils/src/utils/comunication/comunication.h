@@ -4,6 +4,7 @@
 #include <commons/collections/list.h>
 #include <stdbool.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 /**
  * @title Utilidades de Comunicación TCP
@@ -44,10 +45,12 @@ typedef enum {
  * @struct t_buffer
  * @brief Buffer serializado que viaja dentro de un paquete.
  * @var t_buffer::size Tamaño en bytes del stream.
+ * @var t_buffer::offset Desplazamiento actual dentro del payload.
  * @var t_buffer::stream Puntero a los bytes serializados (heap-allocated).
  */
 typedef struct {
-    int size;
+    uint32_t size;
+    uint32_t offset;
     void* stream;
 } t_buffer;
 
@@ -58,7 +61,7 @@ typedef struct {
  * @var t_paquete::buffer Datos serializados (t_buffer).
  */
 typedef struct {
-    op_code codigo_operacion;
+    uint8_t codigo_operacion;
     t_buffer* buffer;
 } t_paquete;
 
@@ -187,5 +190,63 @@ void* recibir_buffer(int* size, int socket_fd);
  *       para deserializar correctamente (ej.: memcpy hacia tus structs).
  */
 t_list* recibir_paquete(int socket_fd);
+
+// Buffer utilities - según guía UTN
+/**
+ * @brief Crea un buffer con el tamaño especificado.
+ * @param size Tamaño del buffer a crear.
+ * @return Puntero al buffer creado o NULL si falla.
+ */
+t_buffer* buffer_create(uint32_t size);
+
+/**
+ * @brief Libera la memoria asociada al buffer.
+ * @param buffer Buffer a liberar.
+ */
+void buffer_destroy(t_buffer* buffer);
+
+/**
+ * @brief Agrega datos al buffer en la posición actual del offset.
+ * @param buffer Buffer destino.
+ * @param data Datos a agregar.
+ * @param size Cantidad de bytes a agregar.
+ */
+void buffer_add(t_buffer* buffer, const void* data, uint32_t size);
+
+/**
+ * @brief Lee datos del buffer desde la posición actual del offset.
+ * @param buffer Buffer fuente.
+ * @param data Buffer destino donde copiar los datos.
+ * @param size Cantidad de bytes a leer.
+ */
+void buffer_read(t_buffer* buffer, void* data, uint32_t size);
+
+/**
+ * @brief Agrega un uint32_t al buffer.
+ * @param buffer Buffer destino.
+ * @param value Valor a agregar.
+ */
+void buffer_add_uint32(t_buffer* buffer, uint32_t value);
+
+/**
+ * @brief Lee un uint32_t del buffer.
+ * @param buffer Buffer fuente.
+ * @return Valor leído.
+ */
+uint32_t buffer_read_uint32(t_buffer* buffer);
+
+/**
+ * @brief Agrega un string al buffer con su longitud.
+ * @param buffer Buffer destino.
+ * @param string String a agregar.
+ */
+void buffer_add_string(t_buffer* buffer, const char* string);
+
+/**
+ * @brief Lee un string del buffer.
+ * @param buffer Buffer fuente.
+ * @return String leído (heap-allocated, debe ser liberado).
+ */
+char* buffer_read_string(t_buffer* buffer);
 
 #endif // UTILS_COMUNICATION_H_

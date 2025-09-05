@@ -33,7 +33,6 @@ static void* atender_conexion(void* arg);
 static void manejar_qc(int fd);
 static void manejar_worker(int fd, const char* worker_id);
 static worker_t* tomar_worker_libre();
-static void liberar_worker(worker_t* w);
 static void asignar_query_a_worker(worker_t* w, qc_t* q);
 static qc_t* buscar_qc_por_id(int qid);
 
@@ -298,7 +297,3 @@ static void asignar_query_a_worker(worker_t* w, qc_t* q) {
     log_info(g_logger, "## Se envía la Query %d al Worker %s", q->query_id, w->id);
 }
 
-static void liberar_worker(worker_t* w) {
-    if (!w) return;
-    w->busy = false; w->current_qid = -1;
-}
