@@ -13,16 +13,7 @@
 
 // ------------------------ Helpers internos ------------------------
 
-static int _enviar_todo(int fd, const void* data, int bytes) {
-    int total = 0;
-    const char* p = (const char*)data;
-    while (total < bytes) {
-        int enviados = send(fd, p + total, (size_t)(bytes - total), 0);
-        if (enviados <= 0) return enviados; // error o desconexión
-        total += enviados;
-    }
-    return total;
-}
+
 
 static void* _serializar_paquete(const t_paquete* paquete, int* bytes_out) {
     // Layout: [op_code(uint8_t)][buffer.size(uint32_t)][buffer.stream]
@@ -207,7 +198,7 @@ void agregar_a_paquete(t_paquete* paquete, const void* valor, int tamanio) {
 void enviar_paquete(t_paquete* paquete, int socket_fd) {
     int bytes = 0;
     void* a_enviar = _serializar_paquete(paquete, &bytes);
-    _enviar_todo(socket_fd, a_enviar, bytes);
+    send(socket_fd, a_enviar, (size_t)bytes, 0);
     free(a_enviar);
 }
 
