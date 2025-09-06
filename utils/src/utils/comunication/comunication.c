@@ -24,17 +24,6 @@ static int _enviar_todo(int fd, const void* data, int bytes) {
     return total;
 }
 
-static int _recibir_todo(int fd, void* data, int bytes) {
-    int total = 0;
-    char* p = (char*)data;
-    while (total < bytes) {
-        int recibidos = recv(fd, p + total, (size_t)(bytes - total), 0);
-        if (recibidos <= 0) return recibidos; // error o desconexión
-        total += recibidos;
-    }
-    return total;
-}
-
 static void* _serializar_paquete(const t_paquete* paquete, int* bytes_out) {
     // Layout: [op_code(uint8_t)][buffer.size(uint32_t)][buffer.stream]
     int bytes = (int)sizeof(uint8_t) + (int)sizeof(uint32_t) + (int)paquete->buffer->size;
@@ -235,18 +224,18 @@ void eliminar_paquete(t_paquete* paquete) {
 
 int recibir_operacion(int socket_fd) {
     uint8_t cod_op;
-    int res = _recibir_todo(socket_fd, &cod_op, (int)sizeof(uint8_t));
+    int res = recv(socket_fd, &cod_op, (size_t)sizeof(uint8_t), MSG_WAITALL);
     if (res <= 0) return -1; // error o desconexión
     return (int)cod_op;
 }
 
 void* recibir_buffer(int* size, int socket_fd) {
     uint32_t tam = 0;
-    if (_recibir_todo(socket_fd, &tam, (int)sizeof(uint32_t)) <= 0) return NULL;
+    if (recv(socket_fd, &tam, (size_t)sizeof(uint32_t), MSG_WAITALL) <= 0) return NULL;
     void* buffer = NULL;
     if (tam > 0) {
         buffer = malloc((size_t)tam);
-        if (_recibir_todo(socket_fd, buffer, (int)tam) <= 0) {
+        if (recv(socket_fd, buffer, (size_t)tam, MSG_WAITALL) <= 0) {
             free(buffer);
             return NULL;
         }
