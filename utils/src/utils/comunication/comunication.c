@@ -13,25 +13,19 @@
 
 // ------------------------ Helpers internos ------------------------
 
+void* serializar_paquete(t_paquete* paquete, int bytes)
+{
+	void * magic = malloc(bytes);
+	int desplazamiento = 0;
 
+	memcpy(magic + desplazamiento, &(paquete->codigo_operacion), sizeof(int));
+	desplazamiento+= sizeof(int);
+	memcpy(magic + desplazamiento, &(paquete->buffer->size), sizeof(int));
+	desplazamiento+= sizeof(int);
+	memcpy(magic + desplazamiento, paquete->buffer->stream, paquete->buffer->size);
+	desplazamiento+= paquete->buffer->size;
 
-static void* _serializar_paquete(const t_paquete* paquete, int* bytes_out) {
-    // Layout: [op_code(uint8_t)][buffer.size(uint32_t)][buffer.stream]
-    int bytes = (int)sizeof(uint8_t) + (int)sizeof(uint32_t) + (int)paquete->buffer->size;
-    void* magic = malloc((size_t)bytes);
-    int offset = 0;
-
-    memcpy((char*)magic + offset, &paquete->codigo_operacion, sizeof(uint8_t));
-    offset += (int)sizeof(uint8_t);
-
-    memcpy((char*)magic + offset, &paquete->buffer->size, sizeof(uint32_t));
-    offset += (int)sizeof(uint32_t);
-
-    memcpy((char*)magic + offset, paquete->buffer->stream, (size_t)paquete->buffer->size);
-    offset += (int)paquete->buffer->size;
-
-    if (bytes_out) *bytes_out = bytes;
-    return magic;
+	return magic;
 }
 
 // ------------------------ Cliente / Servidor ------------------------
@@ -197,7 +191,7 @@ void agregar_a_paquete(t_paquete* paquete, const void* valor, int tamanio) {
 
 void enviar_paquete(t_paquete* paquete, int socket_fd) {
     int bytes = 0;
-    void* a_enviar = _serializar_paquete(paquete, &bytes);
+    void* a_enviar = serializar_paquete(paquete, bytes);
     send(socket_fd, a_enviar, (size_t)bytes, 0);
     free(a_enviar);
 }
