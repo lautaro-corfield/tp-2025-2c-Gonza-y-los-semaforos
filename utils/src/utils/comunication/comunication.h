@@ -6,39 +6,11 @@
 #include <stdlib.h>
 #include <stdint.h>
 
-/**
- * @title Utilidades de Comunicación TCP
- * @brief API simple para crear servidores/clients y enviar/recibir mensajes o paquetes serializados.
- *
- * Ejemplo (Servidor - Master):
- *
- *   int server = iniciar_servidor(NULL, "9001");
- *   int cliente = esperar_cliente(server);
- *   char* hs = recibir_mensaje(cliente); // "HANDSHAKE_QC"
- *   enviar_mensaje("HANDSHAKE_OK", cliente);
- *   free(hs);
- *   liberar_conexion(cliente);
- *   liberar_conexion(server);
- *
- * Ejemplo (Cliente - Query Control):
- *
- *   int fd = crear_conexion("127.0.0.1", "9001");
- *   enviar_mensaje("HANDSHAKE_QC", fd);
- *   char* resp = recibir_mensaje(fd); // "HANDSHAKE_OK"
- *   free(resp);
- *   liberar_conexion(fd);
- */
 
-// Códigos de operación base para el protocolo
-/**
- * @enum op_code
- * @brief Códigos de operación para identificar el tipo de contenido.
- * @var OP_MENSAJE Mensaje simple (string) empaquetado como TLV interno.
- * @var OP_PAQUETE Paquete genérico con 0..N elementos (TLVs) en su stream.
- */
 typedef enum {
-    OP_MENSAJE = 0,
-    OP_PAQUETE = 1
+    EJECUTAR_QUERY,
+    LEER_QUERY,
+    HANDSHAKE
 } op_code;
 
 /**
