@@ -33,19 +33,19 @@ int main(int argc, char* argv[]) {
     qc_resources_t resources = {0};
 
     if (!inicializar(&resources, argv[1])) {
-        liberar_recursos(&resources);
+        terminar_programa(&resources);
         abort();
     }
 
     if (!conectar_y_handshake(&resources)) {
-        liberar_recursos(&resources);
+        terminar_programa(&resources);
         abort();
     }
 
     enviar_datos_query(resources.socket_master, argv[2], argv[3], resources.logger);
     procesar_respuestas_del_master(resources.socket_master, resources.logger);
 
-    liberar_recursos(&resources);
+    terminar_programa(&resources);
     return EXIT_SUCCESS;
 }
 
@@ -90,10 +90,7 @@ static void enviar_datos_query(int socket, const char* path_query, const char* p
 
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %s", path_query, prioridad);
 
-    snprintf(buffer_msg, sizeof(buffer_msg), "%s%s", PROTO_PATH_QUERY, path_query);
-    enviar_mensaje(buffer_msg, socket);
-
-    snprintf(buffer_msg, sizeof(buffer_msg), "%s%s", PROTO_PRIORIDAD, prioridad);
+    snprintf(buffer_msg, sizeof(buffer_msg), "%s%s%s%s", PROTO_PATH_QUERY, path_query, PROTO_PRIORIDAD, prioridad);
     enviar_mensaje(buffer_msg, socket);
 }
 
@@ -132,7 +129,7 @@ static void procesar_respuestas_del_master(int socket, t_log* logger) {
     }
 }
 
-static void liberar_recursos(qc_resources_t* res) {
+static void terminar_programa(qc_resources_t* res) {
     if (res->socket_master > 0) liberar_conexion(res->socket_master);
     if (res->config) config_destroy(res->config);
     if (res->logger) log_destroy(res->logger);
