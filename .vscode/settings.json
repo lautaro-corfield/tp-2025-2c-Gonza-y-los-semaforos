@@ -3,6 +3,10 @@
         "logger.h": "c",
         "hello.h": "c",
         "config-file.h": "c",
-        "stdlib.h": "c"
+        "stdlib.h": "c",
+        "worker_manager.h": "c",
+        "qc_manager.h": "c",
+        "master.h": "c",
+        "comunication.h": "c"
     }
 }

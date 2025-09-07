@@ -1,0 +1,39 @@
+#ifndef MASTER_H
+#define MASTER_H
+
+#include <commons/collections/list.h>
+#include <commons/log.h>
+#include <utils/commons_structs.h>
+#include <pthread.h>
+
+typedef struct {
+    t_list* workers;
+    t_list* qcs;
+    t_list* pendientes;
+    int next_query_id;
+    pthread_mutex_t mutex;
+    t_log* logger;
+} master_t;
+
+master_t* master_create(t_log* logger);
+void master_destroy(master_t* master);
+
+int master_register_qc(master_t* master, int fd, const char* path, const char* prioridad);
+void master_unregister_qc(master_t* master, int fd);
+qc_t* master_find_qc_by_id(master_t* master, int query_id);
+
+void master_register_worker(master_t* master, worker_t* worker);
+void master_unregister_worker(master_t* master, int fd);
+worker_t* master_find_worker_by_fd(master_t* master, int fd);
+worker_t* master_get_free_worker(master_t* master);
+
+void master_add_pending_qc(master_t* master, qc_t* qc);
+qc_t* master_get_next_pending_qc(master_t* master);
+
+void master_assign_query_to_worker(master_t* master, worker_t* worker, qc_t* qc);
+void master_worker_finished_query(master_t* master, worker_t* worker);
+
+int master_worker_count(master_t* master);
+int master_qc_count(master_t* master);
+
+#endif
