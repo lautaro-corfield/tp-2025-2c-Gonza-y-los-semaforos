@@ -4,19 +4,12 @@
 #include <utils/comunication/comunication.h>
 #include <utils/protocol.h>
 #include <utils/keys.h>
+#include <utils/commons_structs.h>
 #include <commons/log.h>
 #include <string.h>
 #include <stdlib.h>
 
 // --- Structs y Prototipos ---
-
-typedef struct {
-    t_log* logger;
-    t_config* config;
-    int master_fd;
-    int storage_fd;
-    const char* worker_id;
-} worker_resources_t;
 
 static bool inicializar(worker_resources_t* res, int argc, char* argv[]);
 static bool conectar_a_servidores(worker_resources_t* res);
@@ -50,26 +43,26 @@ int main(int argc, char* argv[]) {
 
 static bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
     saludar("worker");
-    res->logger = iniciar_logger("worker.log", "WORKER", true, LOG_LEVEL_INFO);
-    res->config = iniciar_config("src/.config");
+    res->base.logger = iniciar_logger("worker.log", "WORKER", true, LOG_LEVEL_INFO);
+    res->base.config = iniciar_config("src/.config");
     res->master_fd = -1;
     res->storage_fd = -1;
     res->worker_id = (argc > 1) ? argv[1] : "0";
 
-    if (!res->config) {
-        log_error(res->logger, "No se pudo abrir src/.config del Worker");
+    if (!res->base.config) {
+        log_error(res->base.logger, "No se pudo abrir src/.config del Worker");
         return false;
     }
     return true;
 }
 
 static bool conectar_a_master(worker_resources_t* res) {
-    char* ip_master = obtener_valor_string_config(res->config, KEY_IP_MASTER);
-    char* puerto_master = obtener_valor_string_config(res->config, KEY_PUERTO_MASTER);
+    char* ip_master = obtener_valor_string_config(res->base.config, KEY_IP_MASTER);
+    char* puerto_master = obtener_valor_string_config(res->base.config, KEY_PUERTO_MASTER);
 
     res->master_fd = crear_conexion(ip_master, puerto_master);
     if (res->master_fd < 0) {
-        log_error(res->logger, "No se pudo conectar al Master %s:%s", ip_master, puerto_master);
+        log_error(res->base.logger, "No se pudo conectar al Master %s:%s", ip_master, puerto_master);
         return false;
     }
 
@@ -79,26 +72,26 @@ static bool conectar_a_master(worker_resources_t* res) {
 
     char* hs_resp = recibir_mensaje(res->master_fd);
     if (!hs_resp || strcmp(hs_resp, PROTO_HANDSHAKE_OK) != 0) {
-        log_error(res->logger, "Handshake con Master falló.");
+        log_error(res->base.logger, "Handshake con Master falló.");
         free(hs_resp);
         return false;
     }
 
-    log_info(res->logger, "Conectado al Master %s:%s", ip_master, puerto_master);
+    log_info(res->base.logger, "Conectado al Master %s:%s", ip_master, puerto_master);
     free(hs_resp);
     return true;
 }
 
 static bool conectar_a_storage(worker_resources_t* res) {
-    char* ip_storage = obtener_valor_string_config(res->config, KEY_IP_STORAGE);
-    char* puerto_storage = obtener_valor_string_config(res->config, KEY_PUERTO_STORAGE);
+    char* ip_storage = obtener_valor_string_config(res->base.config, KEY_IP_STORAGE);
+    char* puerto_storage = obtener_valor_string_config(res->base.config, KEY_PUERTO_STORAGE);
 
     res->storage_fd = crear_conexion(ip_storage, puerto_storage);
     if (res->storage_fd < 0) {
-        log_error(res->logger, "No se pudo conectar a Storage %s:%s", ip_storage, puerto_storage);
+        log_error(res->base.logger, "No se pudo conectar a Storage %s:%s", ip_storage, puerto_storage);
         return false;
     }
-    log_info(res->logger, "Conectado a Storage %s:%s", ip_storage, puerto_storage);
+    log_info(res->base.logger, "Conectado a Storage %s:%s", ip_storage, puerto_storage);
     return true;
 }
 
@@ -123,9 +116,9 @@ static void procesar_logica_cp1(worker_resources_t* res) {
     const char* p2 = proto_payload_if_prefixed(msg, PROTO_PATH_QUERY);
     if (p2) {
         path_query = strdup(p2);
-        log_info(res->logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
+        log_info(res->base.logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
     } else {
-        log_warning(res->logger, "No se recibió PATH_QUERY desde Master");
+        log_warning(res->base.logger, "No se recibió PATH_QUERY desde Master");
     }
     free(msg);
     free(path_query);
@@ -136,9 +129,9 @@ static void procesar_logica_cp1(worker_resources_t* res) {
     const char* p3 = proto_payload_if_prefixed(block_size_msg, PROTO_BLOCK_SIZE);
     if (p3) {
         int block_size = atoi(p3);
-        log_info(res->logger, "Tamaño de bloque informado por Storage: %d", block_size);
+        log_info(res->base.logger, "Tamaño de bloque informado por Storage: %d", block_size);
     } else {
-        log_warning(res->logger, "Respuesta inválida de Storage al GET_BLOCK_SIZE");
+        log_warning(res->base.logger, "Respuesta inválida de Storage al GET_BLOCK_SIZE");
     }
     free(block_size_msg);
 
@@ -159,6 +152,6 @@ static void procesar_logica_cp1(worker_resources_t* res) {
 static void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->master_fd);
     liberar_conexion(res->storage_fd);
-    if (res->config) config_destroy(res->config);
-    if (res->logger) log_destroy(res->logger);
+    if (res->base.config) config_destroy(res->base.config);
+    if (res->base.logger) log_destroy(res->base.logger);
 }

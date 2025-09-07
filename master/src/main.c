@@ -8,26 +8,12 @@
 #include <utils/protocol.h>
 #include <utils/keys.h>
 #include <utils/comunication/comunication.h>
+#include <utils/commons_structs.h>
 #include <commons/log.h>
 #include <stdbool.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
-
-typedef struct {
-    int fd;
-    char id[64];
-    bool busy;
-    int current_qid;
-} worker_t;
-
-typedef struct {
-    int fd;
-    int query_id;
-    char path[1024];
-    char prioridad[32];
-} qc_t;
-
 
 static void* atender_conexion(void* arg);
 static void manejar_qc(int fd);
@@ -44,6 +30,8 @@ static pthread_mutex_t g_mutex = PTHREAD_MUTEX_INITIALIZER;
 static int g_next_query_id = 0;
 
 int main(int argc, char* argv[]) {
+    //TODO: que iniciar_config tome el path como argumento
+    //TODO: usar una estructura 
     t_config* config = iniciar_config("src/.config");
     if (!config) {
         fprintf(stderr, "No se pudo abrir src/.config del Master\n");
@@ -122,14 +110,40 @@ static int cantidad_workers_conectados() {
 }
 
 static void manejar_qc(int fd) {
-    // Recibir PATH_QUERY y PRIORIDAD
-    char* path_query_msg = recibir_mensaje(fd);
-    char* prioridad_msg = recibir_mensaje(fd);
-
-    const char* path_query = path_query_msg ? proto_payload_if_prefixed(path_query_msg, PROTO_PATH_QUERY) : NULL;
-    const char* prioridad = prioridad_msg ? proto_payload_if_prefixed(prioridad_msg, PROTO_PRIORIDAD) : NULL;
-    if (!path_query) path_query = "/home/utnso/queries/demo.sql";
-    if (!prioridad) prioridad = "1";
+    // Recibir mensaje único con PATH_QUERY y PRIORIDAD
+    char* combined_msg = recibir_mensaje(fd);
+    
+    const char* path_query = NULL;
+    const char* prioridad = NULL;
+    
+    if (combined_msg) {
+        // Buscar PATH_QUERY: dentro del mensaje
+        char* path_start = strstr(combined_msg, PROTO_PATH_QUERY);
+        if (path_start) {
+            path_start += strlen(PROTO_PATH_QUERY);
+            // Buscar PRIORIDAD: después del path
+            char* prio_start = strstr(path_start, PROTO_PRIORIDAD);
+            if (prio_start) {
+                // Extraer path_query (desde path_start hasta antes de PRIORIDAD:)
+                size_t path_len = prio_start - path_start;
+                char* path_buffer = malloc(path_len + 1);
+                strncpy(path_buffer, path_start, path_len);
+                path_buffer[path_len] = '\0';
+                path_query = path_buffer;
+                
+                // Extraer prioridad (después de PRIORIDAD:)
+                prioridad = prio_start + strlen(PROTO_PRIORIDAD);
+            }
+        }
+    }
+    
+    // Si no recibe ambos campos, no asignar valores por defecto y cerrar
+    if (!path_query || !prioridad) {
+        log_error(g_logger, "Mensaje inválido de QC: faltan PATH_QUERY o PRIORIDAD");
+        free(combined_msg);
+        liberar_conexion(fd);
+        return;
+    }
 
     // Asignar ID y registrar QC
     pthread_mutex_lock(&g_mutex);
@@ -170,8 +184,12 @@ static void manejar_qc(int fd) {
     }
     pthread_mutex_unlock(&g_mutex);
     liberar_conexion(fd);
-    free(path_query_msg);
-    free(prioridad_msg);
+    
+    // Liberar memoria del path (siempre asignado dinámicamente cuando es válido)
+    if (path_query) {
+        free((char*)path_query);
+    }
+    free(combined_msg);
 }
 
 static void manejar_worker(int fd, const char* worker_id) {
@@ -296,4 +314,3 @@ static void asignar_query_a_worker(worker_t* w, qc_t* q) {
     w->current_qid = q->query_id;
     log_info(g_logger, "## Se envía la Query %d al Worker %s", q->query_id, w->id);
 }
-

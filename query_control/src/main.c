@@ -7,21 +7,17 @@
 #include <utils/comunication/comunication.h>
 #include <utils/protocol.h>
 #include <utils/keys.h>
+#include <utils/commons_structs.h>
 
 // Constantes y helpers movidos a utils/protocol.h
 
 // --- Prototipos de Funciones ---
-typedef struct {
-    t_log* logger;
-    t_config* config;
-    int socket_master;
-} qc_resources_t;
 
 static bool inicializar(qc_resources_t* res, const char* path_config);
 static bool conectar_y_handshake(qc_resources_t* res);
 static void enviar_datos_query(int socket, const char* path_query, const char* prioridad, t_log* logger);
 static void procesar_respuestas_del_master(int socket, t_log* logger);
-static void liberar_recursos(qc_resources_t* res);
+static void terminar_programa(qc_resources_t* res);
 
 // --- Main ---
 int main(int argc, char* argv[]) {
@@ -42,8 +38,8 @@ int main(int argc, char* argv[]) {
         abort();
     }
 
-    enviar_datos_query(resources.socket_master, argv[2], argv[3], resources.logger);
-    procesar_respuestas_del_master(resources.socket_master, resources.logger);
+    enviar_datos_query(resources.socket_master, argv[2], argv[3], resources.base.logger);
+    procesar_respuestas_del_master(resources.socket_master, resources.base.logger);
 
     terminar_programa(&resources);
     return EXIT_SUCCESS;
@@ -52,35 +48,35 @@ int main(int argc, char* argv[]) {
 // --- Implementación de Funciones ---
 
 static bool inicializar(qc_resources_t* res, const char* path_config) {
-    res->logger = iniciar_logger("query_control.log", "QUERY_CONTROL", true, LOG_LEVEL_INFO);
-    res->config = iniciar_config(path_config);
+    res->base.logger = iniciar_logger("query_control.log", "QUERY_CONTROL", true, LOG_LEVEL_INFO);
+    res->base.config = iniciar_config(path_config);
 
-    if (!res->config) {
-        log_error(res->logger, "No se pudo abrir el archivo de configuración en: %s", path_config);
+    if (!res->base.config) {
+        log_error(res->base.logger, "No se pudo abrir el archivo de configuración en: %s", path_config);
         return false;
     }
     return true;
 }
 
 static bool conectar_y_handshake(qc_resources_t* res) {
-    const char* ip_master = obtener_valor_string_config(res->config, KEY_IP_MASTER);
-    const char* puerto_master = obtener_valor_string_config(res->config, KEY_PUERTO_MASTER);
+    const char* ip_master = obtener_valor_string_config(res->base.config, KEY_IP_MASTER);
+    const char* puerto_master = obtener_valor_string_config(res->base.config, KEY_PUERTO_MASTER);
 
     res->socket_master = crear_conexion(ip_master, puerto_master);
     if (res->socket_master < 0) {
-        log_error(res->logger, "Fallo la conexión al Master (%s:%s)", ip_master, puerto_master);
+        log_error(res->base.logger, "Fallo la conexión al Master (%s:%s)", ip_master, puerto_master);
         return false;
     }
 
     enviar_mensaje(PROTO_HANDSHAKE_QC, res->socket_master);
     char* respuesta = recibir_mensaje(res->socket_master);
     if (!respuesta || strcmp(respuesta, PROTO_HANDSHAKE_OK) != 0) {
-        log_error(res->logger, "Handshake con Master fallido. Respuesta recibida: %s", respuesta ? respuesta : "ninguna");
+        log_error(res->base.logger, "Handshake con Master fallido. Respuesta recibida: %s", respuesta ? respuesta : "ninguna");
         free(respuesta);
         return false;
     }
 
-    log_info(res->logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
+    log_info(res->base.logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
     free(respuesta);
     return true;
 }
@@ -131,6 +127,6 @@ static void procesar_respuestas_del_master(int socket, t_log* logger) {
 
 static void terminar_programa(qc_resources_t* res) {
     if (res->socket_master > 0) liberar_conexion(res->socket_master);
-    if (res->config) config_destroy(res->config);
-    if (res->logger) log_destroy(res->logger);
+    if (res->base.config) config_destroy(res->base.config);
+    if (res->base.logger) log_destroy(res->base.logger);
 }
