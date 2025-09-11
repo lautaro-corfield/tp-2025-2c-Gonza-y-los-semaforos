@@ -29,33 +29,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <utils/hello.h>
 #include <utils/logger.h>
-#include <utils/config-file.h>
 #include <utils/protocol.h>
 #include <utils/keys.h>
 #include <utils/comunication/comunication.h>
 #include "master.h"
+#include "thread_args.h"
 #include "qc_manager.h"
 #include "worker_manager.h"
 
-/* Datos que se pasan al hilo que atiende cada nueva conexión. */
-typedef struct {
-    master_t* master;  /* Puntero al estado global del Master (compartido). */
-    int client_fd;     /* Descriptor de socket del cliente aceptado.       */
-} thread_args_t;
-
-static void* atender_conexion(void* arg);
-
-/* Helpers para modularizar el manejo de handshakes */
-typedef enum {
-    HS_DESCONOCIDO = 0,
-    HS_QC,
-    HS_WORKER
-} handshake_kind_t;
-
-static handshake_kind_t handshake_clasificar(const char* msg);
-static char* worker_extraer_id(const char* msg);
 
 /*
  * main
@@ -90,9 +72,6 @@ int main(int argc, char* argv[]) {
         return 2;
     }
 
-    /* Mensaje de bienvenida (útil para sanidad del binario). */
-    saludar("master");
-
     /* 3) Estado global del Master */
     master_t* master = master_create(logger);
     if (!master) {
@@ -114,16 +93,51 @@ int main(int argc, char* argv[]) {
 
     /* 5) Bucle de aceptación: un hilo por conexión entrante. */
     while (1) {
-        int client_fd = esperar_cliente(server_fd);
-        if (client_fd < 0) continue;
+        int* client_fd = malloc(sizeof(int)); 
+        client_fd = esperar_cliente(server_fd); // Operacion BLOQUEANTE
+        
+        if (client_fd < 0) {
+            log_error(logger, "Error al aceptar cliente");
+            free(client_fd);
+            continue;
+        }
 
         thread_args_t* args = malloc(sizeof(thread_args_t));
         args->master = master;
         args->client_fd = client_fd;
 
+        // Si se quisiese recibir parametros junto al tipo de cliente se deveria retornar una estructura tipo:
+        /**
+         * typedef struct {
+         *   t_modulo modulo;
+         *   buffer_t* payload; // NULL si no hay payload
+         * } cliente_info_t;
+         */
+        t_modulo modulo = obtener_tipo_cliente_conectado(client_fd);
+        
         pthread_t thread;
-        pthread_create(&thread, NULL, atender_conexion, args);
-        pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
+
+        switch (modulo)
+        {
+        case MODULO_QC:
+            log_info(logger, "QC conectada (fd=%d)", client_fd);
+            pthread_create(&thread, NULL, atender_worker_manager, args);
+            pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
+            break;
+    
+        case MODULO_WORKER:
+            log_info(logger, "Worker conectado (fd=%d)",client_fd);
+            pthread_create(&thread, NULL, atender_qc_manager, args);
+            pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
+            break;
+
+        default:
+            log_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
+            liberar_conexion(client_fd);
+            free(args);
+            break;
+
+        }
     }
 
     liberar_conexion(server_fd);
@@ -131,83 +145,4 @@ int main(int argc, char* argv[]) {
     log_destroy(logger);
     config_destroy(config);
     return 0;
-}
-
-/*
- * atender_conexion
- * ------------------------------------------------------------
- * - Recibe el primer mensaje del cliente (handshake).
- * - Si es QC: responde HANDSHAKE_OK y delega a `atender_qc_manager`.
- * - Si es Worker: extrae opcionalmente el ID, responde HANDSHAKE_OK y
- *   delega a `atender_worker_manager`.
- * - Si el handshake es inválido o la conexión se cae, cierra el socket.
- *
- * Notas:
- * - La función corre en su propio hilo y finaliza luego de delegar.
- * - La propiedad del `fd` pasa al manager correspondiente en los casos válidos.
- */
-static void* atender_conexion(void* arg) {
-    thread_args_t* args = (thread_args_t*)arg;
-    master_t* master = args->master;
-    int fd = args->client_fd;
-    free(args);
-
-    /* Recibimos el handshake del cliente. */
-    char* msg = recibir_mensaje(fd);
-    if (!msg) {
-        liberar_conexion(fd);
-        return NULL;
-    }
-
-    /* Clasificamos el handshake y delegamos */
-    switch (handshake_clasificar(msg)) {
-        case HS_QC: {
-            enviar_mensaje(PROTO_HANDSHAKE_OK, fd);
-            free(msg);
-            atender_qc_manager(master, fd);
-            return NULL;
-        }
-        case HS_WORKER: {
-            char* worker_id = worker_extraer_id(msg); /* siempre devuelve string heap */
-            free(msg); /* ya no necesitamos el mensaje crudo */
-            enviar_mensaje(PROTO_HANDSHAKE_OK, fd);
-            atender_worker_manager(master, fd, worker_id);
-            free(worker_id);
-            return NULL;
-        }
-        case HS_DESCONOCIDO:
-        default:
-            /* Handshake desconocido: cerramos. */
-            free(msg);
-            liberar_conexion(fd);
-            return NULL;
-    }
-}
-
-/*
- * Determina el tipo de handshake recibido.
- * - Exacto "HANDSHAKE_QC" -> HS_QC
- * - Prefijo "HANDSHAKE_WORKER" (con o sin ":<id>") -> HS_WORKER
- * - Otro -> HS_DESCONOCIDO
- */
-static handshake_kind_t handshake_clasificar(const char* msg) {
-    if (strcmp(msg, PROTO_HANDSHAKE_QC) == 0) return HS_QC;
-    size_t prelen = strlen(PROTO_HANDSHAKE_WORKER);
-    if (strncmp(msg, PROTO_HANDSHAKE_WORKER, prelen) == 0) return HS_WORKER;
-    return HS_DESCONOCIDO;
-}
-
-/*
- * Extrae el ID del worker de un handshake "HANDSHAKE_WORKER[:<id>]".
- * - Si hay ":<id>", devuelve una copia heap de <id>.
- * - Si no hay ID, devuelve una copia heap de "0".
- * El llamador es responsable de `free()`.
- */
-static char* worker_extraer_id(const char* msg) {
-    size_t prelen = strlen(PROTO_HANDSHAKE_WORKER);
-    if (msg[prelen] == ':' && msg[prelen + 1] != '\0') {
-        const char* payload = msg + prelen + 1;
-        return strdup(payload);
-    }
-    return strdup("0");
 }

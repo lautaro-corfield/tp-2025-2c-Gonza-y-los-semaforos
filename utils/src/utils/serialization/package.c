@@ -1,6 +1,6 @@
 #include "package.h"
 
-t_package* create_package(OPCODE opcode, t_buffer* buffer) 
+t_package* create_package(op_code opcode, t_buffer* buffer) 
 {
     t_package* package = safe_malloc(sizeof(t_package));
     package->opcode = opcode;
@@ -31,14 +31,14 @@ int send_package(int socket, t_package* package)
 
 void* serialize_package(t_package* package, int32_t* total_size) 
 {
-    *total_size = sizeof(OPCODE) + sizeof(int32_t) + package->buffer->stream_size;
+    *total_size = sizeof(op_code) + sizeof(int32_t) + package->buffer->stream_size;
 
     void* stream = safe_malloc(*total_size); 
 
     int32_t offset = 0;
 
-    memcpy(stream + offset, &(package->opcode), sizeof(OPCODE));
-    offset += sizeof(OPCODE);
+    memcpy(stream + offset, &(package->opcode), sizeof(op_code));
+    offset += sizeof(op_code);
 
     memcpy(stream + offset, &(package->buffer->stream_size), sizeof(int32_t));
     offset += sizeof(int32_t);
@@ -50,10 +50,10 @@ void* serialize_package(t_package* package, int32_t* total_size)
 
 t_package* recv_package(int socket) 
 {
-    OPCODE opcode;
+    op_code opcode;
     int32_t buffer_stream_size;
 
-    if (recv(socket, &opcode, sizeof(OPCODE), MSG_WAITALL) <= 0) {
+    if (recv(socket, &opcode, sizeof(op_code), MSG_WAITALL) <= 0) {
         LOG_WARNING("socket %d disconnected", socket);
         return NULL; 
     }

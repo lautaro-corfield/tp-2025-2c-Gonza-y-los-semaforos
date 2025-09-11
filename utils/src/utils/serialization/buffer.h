@@ -56,12 +56,11 @@ void buffer_add_int32(t_buffer *buffer, int32_t data);
 /**
  * @brief Agrega una cadena de texto al buffer
  * @param buffer Buffer destino
- * @param length Longitud de la cadena (sin contar el null-terminator)
  * @param string Puntero a la cadena
  * 
  * @note No se almacena el null-terminator en el buffer
  */
-void buffer_add_string(t_buffer *buffer, int32_t length, char *string);
+void buffer_add_string(t_buffer *buffer, char *string);
 
 /**
  * @brief Agrega un puntero al buffer

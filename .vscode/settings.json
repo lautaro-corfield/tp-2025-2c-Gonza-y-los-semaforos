@@ -7,6 +7,16 @@
         "worker_manager.h": "c",
         "qc_manager.h": "c",
         "master.h": "c",
-        "comunication.h": "c"
+        "comunication.h": "c",
+        "stdbool.h": "c",
+        "buffer.h": "c",
+        "list.h": "c",
+        "inet.h": "c",
+        "socket.h": "c",
+        "package.h": "c",
+        "stdio.h": "c",
+        "string.h": "c",
+        "keys.h": "c",
+        "protocol.h": "c"
     }
 }

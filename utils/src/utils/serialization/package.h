@@ -4,8 +4,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <sys/socket.h>
 #include "utils/serialization/buffer.h"
 #include "utils/comunication/comunication.h"
+
 
 /**
  * @struct t_package
@@ -16,7 +19,7 @@
  * - `buffer` Puntero al Buffer de lectura/escritura
  */
 typedef struct t_package {
-     opcode;       
+    op_code opcode;       
     t_buffer* buffer;    
 } t_package;
 

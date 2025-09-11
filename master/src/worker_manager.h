@@ -2,7 +2,9 @@
 #define WORKER_MANAGER_H
 
 #include "master.h"
+#include "thread_args.h"
+#include "package.h"
 
-void atender_worker_manager(master_t* master, int fd, const char* worker_id);
+void atender_worker_manager(thread_args_t* args);
 
 #endif

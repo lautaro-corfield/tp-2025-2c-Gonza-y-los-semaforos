@@ -42,7 +42,8 @@ void buffer_add_int32(t_buffer *buffer, int32_t data){
     buffer_add(buffer, &data, sizeof(int32_t));
 }
 
-void buffer_add_string(t_buffer *buffer, int32_t length, char *string){
+void buffer_add_string(t_buffer *buffer,  char *string){
+    int32_t length = strlen(string) + 1; // +1 para el '\0'
     buffer_add_int32(buffer, length);
     buffer_add(buffer, string, length);
 }
