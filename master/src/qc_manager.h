@@ -3,7 +3,8 @@
 
 #include "master.h"
 #include "thread_args.h"
-#include "package.h"
+#include "utils/serialization/package.h"
+#include "utils/serialization/buffer.h"
 
 void atender_qc_manager(thread_args_t* args);
 

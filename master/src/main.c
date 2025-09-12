@@ -39,6 +39,9 @@
 #include "worker_manager.h"
 
 
+t_log* logger;
+master_t* master; // MASTER vive como var global
+
 /*
  * main
  * ------------------------------------------------------------
@@ -73,7 +76,7 @@ int main(int argc, char* argv[]) {
     }
 
     /* 3) Estado global del Master */
-    master_t* master = master_create(logger);
+    master = master_create(logger);
     if (!master) {
         log_destroy(logger);
         config_destroy(config);
@@ -121,13 +124,13 @@ int main(int argc, char* argv[]) {
         {
         case MODULO_QC:
             log_info(logger, "QC conectada (fd=%d)", client_fd);
-            pthread_create(&thread, NULL, atender_worker_manager, args);
+            pthread_create(&thread, NULL, atender_qc_manager, args);
             pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
             break;
     
         case MODULO_WORKER:
             log_info(logger, "Worker conectado (fd=%d)",client_fd);
-            pthread_create(&thread, NULL, atender_qc_manager, args);
+            pthread_create(&thread, NULL, atender_worker_manager, args);
             pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
             break;
 

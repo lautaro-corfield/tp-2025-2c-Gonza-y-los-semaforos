@@ -3,6 +3,31 @@
 #include <stdio.h>
 #include <string.h>
 
+asignar_qc_a_worker(worker_t* worker, qc_t* qc){
+
+}
+
+worker_t* new_query_fifo(char * path_query, int prioridad){
+    
+    qc_t* qc = crear_qc(path_query, prioridad);
+
+    if (list_is_empty(master->workers))
+    {
+        pthread_mutex_lock(&master->mutex);
+        list_add(master->qcs, qc);
+        pthread_mutex_unlock(&master->mutex);
+        return NULL;
+    } {
+        worker_t* worker = master_get_free_worker(master);
+        return worker;
+    }
+
+}
+
+void new_query_prioridades(char * path_query, int prioridad){
+    // TODO : Implementar
+}
+
 master_t* master_create(t_log* logger) {
     master_t* master = malloc(sizeof(master_t));
     if (!master) return NULL;
@@ -21,6 +46,18 @@ master_t* master_create(t_log* logger) {
         return NULL;
     }
     
+    char * tipo_planificador = "FIFO"; // Por defecto FIFO
+    if (strcmp(tipo_planificador, "FIFO") == 0) {
+        master->new_query = new_query_fifo;
+    } else {
+        list_destroy(master->workers);
+        list_destroy(master->qcs);
+        list_destroy(master->pendientes);
+        free(master);
+        return NULL;
+    }
+
+
     pthread_mutex_init(&master->mutex, NULL);
     return master;
 }

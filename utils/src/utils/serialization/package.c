@@ -1,5 +1,8 @@
 #include "package.h"
 
+
+//TODO : Borrrar los logs, no corresponden loggear en esta capa
+
 t_package* create_package(op_code opcode, t_buffer* buffer) 
 {
     t_package* package = safe_malloc(sizeof(t_package));
@@ -52,7 +55,7 @@ t_package* recv_package(int socket)
 {
     op_code opcode;
     int32_t buffer_stream_size;
-
+    
     if (recv(socket, &opcode, sizeof(op_code), MSG_WAITALL) <= 0) {
         LOG_WARNING("socket %d disconnected", socket);
         return NULL; 

@@ -19,11 +19,12 @@ typedef enum {
 } t_modulo;
 
 typedef enum {
-    HANDSHAKE,
+    HANDSHAKE, //-> OBLIGATORIO PARA EMPEAR A RECIBIR OPERACIONES
     EJECUTAR_QUERY,
     LEER_QUERY,
     LECTURA_WORKER,
     FIN_EJECUCION,
+    ASIGNAR_QUERY,
 } op_code;
 
 
@@ -42,6 +43,7 @@ t_modulo obtener_tipo_cliente_conectado(int socket_fd);
  *   int server = iniciar_servidor(NULL, "9001");
  */
 int iniciar_servidor(const char* ip, const char* puerto);
+
 /**
  * @brief Bloquea esperando una conexión entrante y la acepta.
  * @param socket_servidor FD devuelto por iniciar_servidor.
@@ -51,6 +53,7 @@ int iniciar_servidor(const char* ip, const char* puerto);
  *   int cliente = esperar_cliente(server);
  */
 int esperar_cliente(int socket_servidor);
+
 /**
  * @brief Crea un socket cliente TCP y se conecta al servidor remoto.
  * @param ip IP del servidor (ej.: "127.0.0.1").
@@ -61,6 +64,7 @@ int esperar_cliente(int socket_servidor);
  *   int fd = crear_conexion("127.0.0.1", "9001");
  */
 int crear_conexion(const char* ip, const char* puerto);
+
 /**
  * @brief Cierra un socket si es válido.
  * @param socket_fd File descriptor del socket.

@@ -7,13 +7,26 @@
 #include <pthread.h>
 
 typedef struct {
+    
+    pthread_mutex_t mutex_lista_workers;
     t_list* workers;
+    
+    pthread_mutex_t mutex_lista_qcs;
     t_list* qcs;
+    
+    pthread_mutex_t mutex_lista_pendientes;
     t_list* pendientes;
+    
     int next_query_id;
-    pthread_mutex_t mutex;
-    t_log* logger;
+
+    // Metodo para creacion de nuevas queries segun planificador
+    int * new_query(char * path_query, int prioridad);
+
 } master_t;
+
+
+void new_query_fifo(char * path_query, int prioridad);
+
 
 master_t* master_create(t_log* logger);
 void master_destroy(master_t* master);
