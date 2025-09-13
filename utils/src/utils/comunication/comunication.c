@@ -24,8 +24,7 @@ t_nuevo_cliente* crear_nuevo_cliente(t_buffer* buffer){
 
     t_nuevo_cliente* nuevo_cliente = malloc(sizeof(t_nuevo_cliente));
 
-    if (buffer->stream_size < sizeof(t_modulo))
-    {
+    if (buffer->stream_size < sizeof(t_modulo)) {
         return NULL; // Buffer demasiado pequeño para contener un t_modulo
     }
 
@@ -60,12 +59,13 @@ t_nuevo_cliente* esperar_handshake(int socket_fd){
         return NULL;
     }
 
+    //Aca hay un problema: 
+    //Como que no identifica bien cual es el modulo, entonces nuevo_cliente es null (si lo printeas te printea basura)
     t_nuevo_cliente* nuevo_cliente = crear_nuevo_cliente(paquete->buffer);
     
     destroy_package(paquete);
 
     return nuevo_cliente;
-
 }
 
 

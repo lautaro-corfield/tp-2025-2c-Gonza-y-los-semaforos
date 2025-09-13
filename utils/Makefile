@@ -48,9 +48,7 @@ OUT = $(call outname,$(NAME))
 TESTS_DIR=tests
 
 # Set test prerrequisites
-CSPECS_TESTS := $(wildcard $(TESTS_DIR)/*_spec.c)
-ASSERT_TESTS := $(filter-out $(CSPECS_TESTS), $(wildcard $(TESTS_DIR)/*.c))
-TESTS_C += $(CSPECS_TESTS) $(ASSERT_TESTS)
+TESTS_C += $(shell find $(TESTS_DIR)/ -iname "*.c" 2> /dev/null)
 TESTS_H += $(shell find $(TESTS_DIR)/ -iname "*.h" 2> /dev/null)
 
 # Set test intermediate objects
@@ -58,7 +56,6 @@ TEST_OBJS = $(filter-out $(TEST_EXCLUDE), $(TESTS_C)) $(patsubst src/%.c,obj/%.o
 
 # Set test binary targets
 TEST = bin/$(NAME)_tests
-CHECK_BIN = bin/$(NAME)_check
 
 .PHONY: all
 all: debug
@@ -72,17 +69,8 @@ release: CFLAGS = $(CRELEASE)
 release: $(OUT)
 
 .PHONY: test
-ifeq ($(HAVE_CSPECS),yes)
 test: CFLAGS = $(CDEBUG)
-test: $(OUT) $(CSPECS_TESTS) | $(dir $(TEST))
-	@if [ -z "$(CSPECS_TESTS)" ]; then echo "No hay tests *_spec.c. Ejecutá 'make check'"; exit 1; fi
-	$(CC) $(CFLAGS) -o "$(TEST)" $(CSPECS_TESTS) $(OBJS) $(IDIRS:%=-I%) $(LIBDIRS:%=-L%) $(RUNDIRS:%=-Wl,-rpath,%) $(LIBS:%=-l%) -lcspecs
-	@"$(TEST)"
-else
-test:
-	@echo "cspecs no encontrado. Ejecutando 'make check'..."
-	@$(MAKE) check
-endif
+test: $(TEST)
 
 .PHONY: clean
 clean:
@@ -104,15 +92,3 @@ $(DEPS): $$(shell find $$(patsubst %lib/,%src/,$$(dir $$@)) -iname "*.c" -or -in
 
 $(sort $(dir $(OUT) $(OBJS))):
 	mkdir -pv $@
-
-# Minimal standard C tests without external frameworks
-# Detect cspecs headers availability
-CSPECS_HDR := $(firstword $(wildcard /usr/local/include/cspecs/cspec.h) $(wildcard /usr/include/cspecs/cspec.h))
-HAVE_CSPECS := $(if $(CSPECS_HDR),yes,no)
-
-.PHONY: check
-check: CFLAGS = $(CDEBUG)
-check: $(OUT)
-	@mkdir -pv bin
-	$(CC) $(CFLAGS) -o "$(CHECK_BIN)" $(ASSERT_TESTS) $(OBJS) $(IDIRS:%=-I%) $(LIBDIRS:%=-L%) -L./lib $(RUNDIRS:%=-Wl,-rpath,%) -lutils $(LIBS:%=-l%)
-	@"$(CHECK_BIN)"

@@ -16,10 +16,14 @@
 int main(int argc, char* argv[]) {
     t_logger* logger = logger_create("storage.log", "STORAGE", true, LOG_LEVEL_INFO);
 
-    t_config* config = config_create("src/.config");
+    if (argc != 2){
+        loggear_error(logger, "Hay un error en los parametros pasados");
+    }
+
+    t_config* config = config_create(argv[1]);
 
     if (!config) {
-        //fprintf(stderr, "No se pudo abrir src/.config de Storage\n");
+        loggear_error(logger, "No se pudo abrir archivo config de Storage");
         return 1;
     }
 
@@ -71,13 +75,9 @@ int main(int argc, char* argv[]) {
 
     }
     
-
-
-
     liberar_conexion(server_fd);
     config_destroy(config);
 
-    
     return 0;
 }
 

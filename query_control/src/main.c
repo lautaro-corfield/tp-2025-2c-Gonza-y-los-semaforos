@@ -92,46 +92,26 @@ static void handshake(int socket, char* path_query, int prioridad, t_logger* log
 
 }
 
-// static void procesar_mensaje_master(const char* msg, t_logger* logger, bool* finalizada) {
-//     if (proto_payload_if_prefixed(msg, PROTO_QC_READ)) {
-//         const char* data_inicio = msg + strlen(PROTO_QC_READ);
-//         const char* separador = strchr(data_inicio, ':');
-//         if (separador) {
-//             char* file_tag = strndup(data_inicio, separador - data_inicio);
-//             char* contenido = strdup(separador + 1);
-//             loggear_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", file_tag, contenido);
-//             free(file_tag);
-//             free(contenido);
-//         } else {
-//             loggear_warning(logger, "Formato de mensaje QC_READ inválido: %s", msg);
-//         }
-//     } else if (proto_payload_if_prefixed(msg, PROTO_QC_FIN)) {
-//         const char* motivo = msg + strlen(PROTO_QC_FIN);
-//         loggear_info(logger, "## Query Finalizada - %s", motivo);
-//         *finalizada = true;
-//     } else {
-//         loggear_warning(logger, "Se recibió un mensaje desconocido del Master: %s", msg);
-//     }
-// }
-
 static void procesar_respuestas_del_master(int socket, t_logger* logger) {
     bool finalizada = false;
     while (!finalizada) {
         t_package* package = recv_package(socket); // Bloqueante
+
+        //printf("opcode: %d\n", package->opcode);
+
         if (package == NULL) {
             loggear_error(logger, "El Master se ha desconectado inesperadamente.");
             break;
         }
         
-        switch (package->opcode)
-        {
-        case LECTURA_WORKER:
-            // TODO: Procesar lectura worker
-            break;
-        
-        default:    
-            finalizada = true;
-            break;
+        switch (package->opcode){
+            case LECTURA_WORKER:
+                // TODO: Procesar lectura worker
+                break;
+            
+            default:    
+                finalizada = true;
+                break;
         }
 
         destroy_package(package);

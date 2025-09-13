@@ -34,6 +34,14 @@ int main(int argc, char* argv[]) {
     // Para el Checkpoint 1, la lógica es una secuencia simple.
     //procesar_logica_cp1(&resources);
 
+    //pthread_t hilo_master, hilo_storage;
+
+    //pthread_create(&hilo_master, NULL, (void*) atender_master, (void*) &resources);
+    //pthread_create(&hilo_storage, NULL, (void*) atender_storage, (void*) &resources);
+
+    //pthread_detach(hilo_master);
+    //pthread_detach(hilo_storage);
+
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
 }
@@ -43,10 +51,16 @@ int main(int argc, char* argv[]) {
 static bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
 
     res->base.logger = logger_create("worker.log", "WORKER", true, LOG_LEVEL_INFO);
-    res->base.config = config_create("src/.config");
+    res->base.config = config_create(argv[1]);
+
+    if (argc != 3) {
+        loggear_error(res->base.logger, "Error al pasar parametros.");
+        return false;
+    }
+
     res->master_fd = -1;
     res->storage_fd = -1;
-    res->worker_id = (argc > 1) ? argv[1] : "0";
+    res->worker_id = argv[2];
 
     if (!res->base.config) {
         loggear_error(res->base.logger, "No se pudo abrir src/.config del Worker");
@@ -88,55 +102,7 @@ static bool conectar_a_servidores(worker_resources_t* res) {
     if (!conectar_a_storage(res)) return false;
     return true;
 }
-/*
-static void procesar_logica_cp1(worker_resources_t* res) {
-    // 1. Recibir Query del Master
-    int query_id = -1;
-    char* msg = recibir_mensaje(res->master_fd);
-    const char* p1 = proto_payload_if_prefixed(msg, PROTO_QUERY_ID);
-    if (p1) {
-        query_id = atoi(p1);
-    }
-    free(msg);
 
-    char* path_query = NULL;
-    msg = recibir_mensaje(res->master_fd);
-    const char* p2 = proto_payload_if_prefixed(msg, PROTO_PATH_QUERY);
-    if (p2) {
-        path_query = strdup(p2);
-        loggear_info(res->base.logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
-    } else {
-        loggear_warning(res->base.logger, "No se recibió PATH_QUERY desde Master");
-    }
-    free(msg);
-    free(path_query);
-
-    // 2. Pedir info a Storage
-    enviar_mensaje(PROTO_GET_BLOCK_SIZE, res->storage_fd);
-    char* block_size_msg = recibir_mensaje(res->storage_fd);
-    const char* p3 = proto_payload_if_prefixed(block_size_msg, PROTO_BLOCK_SIZE);
-    if (p3) {
-        int block_size = atoi(p3);
-        loggear_info(res->base.logger, "Tamaño de bloque informado por Storage: %d", block_size);
-    } else {
-        loggear_warning(res->base.logger, "Respuesta inválida de Storage al GET_BLOCK_SIZE");
-    }
-    free(block_size_msg);
-
-    // 3. Simular trabajo y finalizar
-    if (query_id >= 0) {
-        const char* file_tag = "demo.txt:tag1";
-        const char* contenido = "contenido_demo";
-        char read_buf[1024];
-        snprintf(read_buf, sizeof(read_buf), PROTO_READ "%d:%s:%s", query_id, file_tag, contenido);
-        enviar_mensaje(read_buf, res->master_fd);
-
-        char fin_buf[128];
-        snprintf(fin_buf, sizeof(fin_buf), PROTO_FIN "%d:%s", query_id, "OK");
-        enviar_mensaje(fin_buf, res->master_fd);
-    }
-}
-*/
 static void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->master_fd);
     liberar_conexion(res->storage_fd);

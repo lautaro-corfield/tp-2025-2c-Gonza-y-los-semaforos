@@ -21,17 +21,16 @@ void * atender_worker_manager(void* args) {
     while (1)
     {
         t_package* package =  recv_package(*fd);
-        switch (package->opcode)
-        {
-        case LECTURA_WORKER:
-            // TODO : Leer resultado de worker
-            break;
-        case FIN_EJECUCION:
-            // TODO : Marcar worker como libre
-            break;
-            
-        default:
-            break;
+        switch (package->opcode){
+            case LECTURA_WORKER:
+                // TODO : Leer resultado de worker
+                break;
+            case FIN_EJECUCION:
+                // TODO : Marcar worker como libre
+                break;
+                
+            default:
+                break;
         }
 
         destroy_package(package);

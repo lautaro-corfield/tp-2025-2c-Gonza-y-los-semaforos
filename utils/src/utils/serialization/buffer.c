@@ -5,31 +5,29 @@
 
 t_buffer *buffer_create(int32_t size){
 
-    t_buffer *buffer = malloc(sizeof(t_buffer));
+    t_buffer *buffer = safe_malloc(sizeof(t_buffer));
 
     buffer->offset = 0;
     buffer->stream_size = size;
 
     if (size !=0)
-        buffer->stream = calloc(1, buffer->stream_size);  // Ahi deje el calloc/ reserva 1 buffer inicializado en 0
+        buffer->stream = safe_calloc(1, buffer->stream_size);  // Ahi deje el calloc/ reserva 1 buffer inicializado en 0
     else buffer->stream = NULL;
 
     return buffer;
 }
 
 void buffer_destroy(t_buffer *buffer){
-    if(buffer)
-    {
+    if(buffer){
         free(buffer->stream);
         free(buffer);
     }
-
 }
 
 void buffer_add(t_buffer *buffer, void *data, int32_t size){
     if (buffer->offset + size > buffer->stream_size) {
         int32_t new_size = buffer->offset + size;
-        buffer->stream = realloc(buffer->stream, new_size);
+        buffer->stream = safe_realloc(buffer->stream, new_size);
         buffer->stream_size = new_size;
     }
 
@@ -53,20 +51,16 @@ void buffer_add_pointer(t_buffer *buffer, void *ptr) {
     buffer_add(buffer, &ptr_as_integer, sizeof(uintptr_t));
 }
 
-
 void buffer_read(t_buffer *buffer, void *data, int32_t size){
-   	if (buffer == NULL)
-	{
+   	if (buffer == NULL){
 		return;
 	}
-    if (data == NULL)
-    {
+    if (data == NULL){
         return;
     }
 
 	// Verificar límites de lectura
-	if (buffer->offset + size > buffer->stream_size)
-	{
+	if (buffer->offset + size > buffer->stream_size){
 		return;
 	}
 
@@ -84,7 +78,7 @@ int32_t buffer_read_int32(t_buffer *buffer){
 
 char * buffer_read_string(t_buffer *buffer){
     int32_t length = buffer_read_int32(buffer);
-    char *string = malloc(length);
+    char *string = safe_malloc(length);
     buffer_read(buffer, string, length);
     return string;
 }

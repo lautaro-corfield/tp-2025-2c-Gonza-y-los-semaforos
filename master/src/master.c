@@ -3,9 +3,6 @@
 #include <stdio.h>
 #include <string.h>
 
-
-
-
 void new_query_fifo(char * path_query, int prioridad){
     
     // TODO : Implementar
@@ -54,7 +51,6 @@ master_t* master_create() {
 
 void master_destroy(master_t* master) {
     if (!master) return;
-    
     
     list_destroy_and_destroy_elements(master->workers, free);
     list_destroy_and_destroy_elements(master->qcs, free);

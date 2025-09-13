@@ -65,9 +65,14 @@ t_config* config;
  */
 int main(int argc, char* argv[]) {
     /* 1) Configuración */
-    config = config_create("src/.config");
-    if (!config) {
-        fprintf(stderr, "No se pudo abrir src/.config del Master\n");
+    if (argc != 2) {
+        fprintf(stderr, "Cantidad erronea de parametros \n");
+        return 1;
+    }
+
+    config = config_create(argv[1]);
+    if (!config || argc == 0) {
+        fprintf(stderr, "No se pudo abrir de configuración de Master\n");
         return 1;
     }
 
@@ -110,13 +115,6 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        // Si se quisiese recibir parametros junto al tipo de cliente se deveria retornar una estructura tipo:
-        /**
-         * typedef struct {
-         *   t_modulo modulo;
-         *   buffer_t* payload; // NULL si no hay payload
-         * } cliente_info_t;
-         */
         t_nuevo_cliente* cliente = esperar_handshake(*client_fd);
 
         if (cliente == NULL) {
@@ -128,23 +126,21 @@ int main(int argc, char* argv[]) {
 
         thread_args_t* args = create_thread_args(client_fd, cliente);
         
-        switch (cliente->modulo)
-        {
-        case MODULO_QC:
-            atender_qc_manager(args);
-            break;
-            
-        case MODULO_WORKER:
-            pthread_t thread;
-            pthread_create(&thread, NULL, atender_worker_manager, args);
-            pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
-            break;
+        switch (cliente->modulo){
+            case MODULO_QC:
+                atender_qc_manager(args);
+                break;
+                
+            case MODULO_WORKER:
+                pthread_t thread;
+                pthread_create(&thread, NULL, atender_worker_manager, args);
+                pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
+                break;
 
-        default:
-            loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
-            destroy_thread_args(args);
-            break;
-
+            default:
+                loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
+                destroy_thread_args(args);
+                break;
         }
     }
 

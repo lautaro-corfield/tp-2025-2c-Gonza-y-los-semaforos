@@ -1,5 +1,13 @@
 #include "logger.h"
 #include <stdarg.h>
+typedef enum {
+    LOG_NIVEL_INFO,
+    LOG_NIVEL_ERROR,
+    LOG_NIVEL_WARNING,
+    LOG_NIVEL_DEBUG
+} log_nivel_t;
+
+#define MAX_LOG_MSG 1024
 
 t_logger* logger_create(char* path, char* program_name, bool is_active_console, t_log_level level){ 
     
@@ -18,36 +26,52 @@ void logger_destroy(t_logger* logger) {
     pthread_mutex_destroy(&logger->mutex); free(logger); 
 }
 
+void loggear_formateado(t_logger* logger, log_nivel_t nivel, const char* formato, va_list args) {
+    char mensaje_formateado[MAX_LOG_MSG];
+    vsnprintf(mensaje_formateado, sizeof(mensaje_formateado), formato, args);
+
+    pthread_mutex_lock(&logger->mutex);
+    switch (nivel) {
+        case LOG_NIVEL_INFO:
+            log_info(logger->log, "%s", mensaje_formateado);
+            break;
+        case LOG_NIVEL_ERROR:
+            log_error(logger->log, "%s", mensaje_formateado);
+            break;
+        case LOG_NIVEL_WARNING:
+            log_warning(logger->log, "%s", mensaje_formateado);
+            break;
+        case LOG_NIVEL_DEBUG:
+            log_debug(logger->log, "%s", mensaje_formateado);
+            break;
+    }
+    pthread_mutex_unlock(&logger->mutex);
+}
 
 void loggear_info(t_logger* logger, const char* formato, ...) {
     va_list args;
     va_start(args, formato);
-
-    pthread_mutex_lock(&logger->mutex);
-    log_info(logger->log, formato, args);  // PASAR va_list
-    pthread_mutex_unlock(&logger->mutex);
-
-    va_end(args);
-}
-
-void loggear_warning(t_logger* logger, const char* formato, ...) {
-    va_list args;
-    va_start(args, formato);
-
-    pthread_mutex_lock(&logger->mutex);
-    log_warning(logger->log, formato, args);
-    pthread_mutex_unlock(&logger->mutex);
-
+    loggear_formateado(logger, LOG_NIVEL_INFO, formato, args);
     va_end(args);
 }
 
 void loggear_error(t_logger* logger, const char* formato, ...) {
     va_list args;
     va_start(args, formato);
+    loggear_formateado(logger, LOG_NIVEL_ERROR, formato, args);
+    va_end(args);
+}
 
-    pthread_mutex_lock(&logger->mutex);
-    log_error(logger->log, formato, args);
-    pthread_mutex_unlock(&logger->mutex);
+void loggear_warning(t_logger* logger, const char* formato, ...) {
+    va_list args;
+    va_start(args, formato);
+    loggear_formateado(logger, LOG_NIVEL_WARNING, formato, args);
+    va_end(args);
+}
 
+void loggear_debug(t_logger* logger, const char* formato, ...) {
+    va_list args;
+    va_start(args, formato);
+    loggear_formateado(logger, LOG_NIVEL_DEBUG, formato, args);
     va_end(args);
 }
