@@ -1,11 +1,9 @@
 #include "package.h"
 
 
-//TODO : Borrrar los logs, no corresponden loggear en esta capa
-
 t_package* create_package(op_code opcode, t_buffer* buffer) 
 {
-    t_package* package = safe_malloc(sizeof(t_package));
+    t_package* package = malloc(sizeof(t_package));
     package->opcode = opcode;
     package->buffer = buffer;
     return package;
@@ -17,9 +15,7 @@ void destroy_package(t_package* package)
         buffer_destroy(package->buffer);
         free(package);
         package = NULL;
-    } else {
-        LOG_WARNING("You tried to destroy NULL package");
-    }
+    } 
 }
 
 int send_package(int socket, t_package* package) 
@@ -36,7 +32,7 @@ void* serialize_package(t_package* package, int32_t* total_size)
 {
     *total_size = sizeof(op_code) + sizeof(int32_t) + package->buffer->stream_size;
 
-    void* stream = safe_malloc(*total_size); 
+    void* stream = malloc(*total_size); 
 
     int32_t offset = 0;
 
@@ -57,19 +53,16 @@ t_package* recv_package(int socket)
     int32_t buffer_stream_size;
     
     if (recv(socket, &opcode, sizeof(op_code), MSG_WAITALL) <= 0) {
-        LOG_WARNING("socket %d disconnected", socket);
         return NULL; 
     }
 
     if (recv(socket, &buffer_stream_size, sizeof(int32_t), MSG_WAITALL) <= 0) {
-        LOG_ERROR("Failed to receive buffer stream size from socket %d", socket);
         return NULL; 
     }
 
-    void* buffer_stream_data = safe_malloc(buffer_stream_size);
+    void* buffer_stream_data = malloc(buffer_stream_size);
 
     if (recv(socket, buffer_stream_data, buffer_stream_size, MSG_WAITALL) <= 0) {
-        LOG_ERROR("Failed to receive buffer stream data from socket %d", socket);
         free(buffer_stream_data); 
         return NULL;
     }

@@ -3,32 +3,20 @@
 #include <stdio.h>
 #include <string.h>
 
-asignar_qc_a_worker(worker_t* worker, qc_t* qc){
 
-}
 
-worker_t* new_query_fifo(char * path_query, int prioridad){
+
+void new_query_fifo(char * path_query, int prioridad){
     
-    qc_t* qc = crear_qc(path_query, prioridad);
-
-    if (list_is_empty(master->workers))
-    {
-        pthread_mutex_lock(&master->mutex);
-        list_add(master->qcs, qc);
-        pthread_mutex_unlock(&master->mutex);
-        return NULL;
-    } {
-        worker_t* worker = master_get_free_worker(master);
-        return worker;
-    }
-
+    // TODO : Implementar
 }
 
 void new_query_prioridades(char * path_query, int prioridad){
     // TODO : Implementar
 }
 
-master_t* master_create(t_log* logger) {
+// CREACION Y DESTRUCCION DEL MASTER
+master_t* master_create() {
     master_t* master = malloc(sizeof(master_t));
     if (!master) return NULL;
     
@@ -36,7 +24,6 @@ master_t* master_create(t_log* logger) {
     master->qcs = list_create();
     master->pendientes = list_create();
     master->next_query_id = 0;
-    master->logger = logger;
     
     if (!master->workers || !master->qcs || !master->pendientes) {
         list_destroy(master->workers);
@@ -58,23 +45,30 @@ master_t* master_create(t_log* logger) {
     }
 
 
-    pthread_mutex_init(&master->mutex, NULL);
+    pthread_mutex_init(&master->mutex_lista_pendientes, NULL);
+    pthread_mutex_init(&master->mutex_lista_qcs, NULL);
+    pthread_mutex_init(&master->mutex_lista_workers, NULL);
+
     return master;
 }
 
 void master_destroy(master_t* master) {
     if (!master) return;
     
-    pthread_mutex_lock(&master->mutex);
+    
     list_destroy_and_destroy_elements(master->workers, free);
     list_destroy_and_destroy_elements(master->qcs, free);
     list_destroy_and_destroy_elements(master->pendientes, free);
-    pthread_mutex_unlock(&master->mutex);
+    pthread_mutex_destroy(&master->mutex_lista_pendientes);
+    pthread_mutex_destroy(&master->mutex_lista_qcs);
+    pthread_mutex_destroy(&master->mutex_lista_workers);
     
-    pthread_mutex_destroy(&master->mutex);
     free(master);
 }
 
+
+// TODO :: Reveer estas funciones
+/*
 int master_register_qc(master_t* master, int fd, const char* path, const char* prioridad) {
     if (!master || !path || !prioridad) return -1;
     
@@ -91,7 +85,7 @@ int master_register_qc(master_t* master, int fd, const char* path, const char* p
     int nworkers = list_size(master->workers);
     pthread_mutex_unlock(&master->mutex);
     
-    log_info(master->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %s - Id asignado: %d. Nivel multiprogramación %d", 
+    logger_info(master->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %s - Id asignado: %d. Nivel multiprogramación %d", 
              path, prioridad, query_id, nworkers);
     
     return query_id;
@@ -105,7 +99,7 @@ void master_unregister_qc(master_t* master, int fd) {
         qc_t* qc = list_get(master->qcs, i);
         if (qc->fd == fd) {
             qc_t* removed = list_remove(master->qcs, i);
-            log_info(master->logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %s. Nivel multiprogramación %d", 
+            logger_info(master->logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %s. Nivel multiprogramación %d", 
                      removed->query_id, removed->prioridad, list_size(master->workers));
             free(removed);
             break;
@@ -137,7 +131,7 @@ void master_register_worker(master_t* master, worker_t* worker) {
     int cant = list_size(master->workers);
     pthread_mutex_unlock(&master->mutex);
     
-    log_info(master->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", worker->id, cant);
+    logger_info(master->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", worker->id, cant);
 }
 
 void master_unregister_worker(master_t* master, int fd) {
@@ -161,10 +155,10 @@ void master_unregister_worker(master_t* master, int fd) {
     pthread_mutex_unlock(&master->mutex);
     
     if (last_qid >= 0) {
-        log_info(master->logger, "## Se desconecta el Worker %s - Se finaliza la Query %d - Cantidad total de Workers: %d", 
+        logger_info(master->logger, "## Se desconecta el Worker %s - Se finaliza la Query %d - Cantidad total de Workers: %d", 
                  worker_id_copy, last_qid, cant);
     } else {
-        log_info(master->logger, "## Se desconecta el Worker %s - Cantidad total de Workers: %d", worker_id_copy, cant);
+        logger_info(master->logger, "## Se desconecta el Worker %s - Cantidad total de Workers: %d", worker_id_copy, cant);
     }
 }
 
@@ -222,7 +216,7 @@ void master_assign_query_to_worker(master_t* master, worker_t* worker, qc_t* qc)
     worker->busy = true;
     worker->current_qid = qc->query_id;
     
-    log_info(master->logger, "## Se envía la Query %d al Worker %s", qc->query_id, worker->id);
+    logger_info(master->logger, "## Se envía la Query %d al Worker %s", qc->query_id, worker->id);
 }
 
 void master_worker_finished_query(master_t* master, worker_t* worker) {
@@ -249,3 +243,4 @@ int master_qc_count(master_t* master) {
     pthread_mutex_unlock(&master->mutex);
     return count;
 }
+*/

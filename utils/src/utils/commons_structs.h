@@ -2,7 +2,8 @@
 #define UTILS_COMMONS_STRUCTS_H_
 
 #include <stdbool.h>
-#include <commons/log.h>
+#include <stdint.h>
+#include "utils/logger.h"
 #include <commons/config.h>
 
 // Estructuras compartidas entre módulos
@@ -17,15 +18,15 @@ typedef struct {
 
 // Representa un Query Control conectado y su solicitud
 typedef struct {
-    int fd;
-    int query_id;
-    char path[1024];
-    char prioridad[32];
+    int32_t fd;
+    uint32_t query_id;
+    char* path;
+    uint32_t prioridad;
 } qc_t;
 
 // Recursos comunes del proceso Worker
 typedef struct {
-    t_log* logger;
+    t_logger* logger;
     t_config* config;
 } app_resources_base_t;
 

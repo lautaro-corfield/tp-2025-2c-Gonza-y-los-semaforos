@@ -2,7 +2,7 @@
 #define MASTER_H
 
 #include <commons/collections/list.h>
-#include <commons/log.h>
+#include <utils/logger.h>
 #include <utils/commons_structs.h>
 #include <pthread.h>
 
@@ -20,15 +20,15 @@ typedef struct {
     int next_query_id;
 
     // Metodo para creacion de nuevas queries segun planificador
-    int * new_query(char * path_query, int prioridad);
+    void (* new_query) (char * path_query, int prioridad);
 
 } master_t;
 
 
 void new_query_fifo(char * path_query, int prioridad);
+void new_query_prioridades(char * path_query, int prioridad);
 
-
-master_t* master_create(t_log* logger);
+master_t* master_create();
 void master_destroy(master_t* master);
 
 int master_register_qc(master_t* master, int fd, const char* path, const char* prioridad);

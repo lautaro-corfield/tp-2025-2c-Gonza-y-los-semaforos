@@ -4,6 +4,7 @@
 
 // ------------------------ HANDSHAKE ------------------------
 
+// CLIENTE
 void autentificarse(int socket_fd, t_modulo modulo_origen)
 {
     t_buffer* buffer = buffer_create(sizeof(t_modulo));
@@ -17,26 +18,56 @@ void autentificarse(int socket_fd, t_modulo modulo_origen)
 
 }
 
-// Devuelve el tipo de modulo que se conecto o -1 en caso de error
-t_modulo obtener_tipo_cliente_conectado(int socket_fd){
 
-    t_modulo modulo_origen;
+// SERVIDOR
+t_nuevo_cliente* crear_nuevo_cliente(t_buffer* buffer){
+
+    t_nuevo_cliente* nuevo_cliente = malloc(sizeof(t_nuevo_cliente));
+
+    if (buffer->stream_size < sizeof(t_modulo))
+    {
+        return NULL; // Buffer demasiado pequeño para contener un t_modulo
+    }
+
+    buffer_read(buffer, &nuevo_cliente->modulo, sizeof(t_modulo));
+    
+    if (buffer->stream_size - buffer->offset > 0) {
+        nuevo_cliente->payload = buffer_create(buffer->stream_size - buffer->offset);
+        // Copiamos los datos restantes del buffer original al nuevo payload
+        //          Destino              |                Origen                 |              Cantidad
+        buffer_add(nuevo_cliente->payload, (char*)buffer->stream + buffer->offset, buffer->stream_size - buffer->offset);
+    } else {
+        nuevo_cliente->payload = NULL;
+    }
+
+    return nuevo_cliente;
+}
+
+void eliminar_nuevo_cliente(t_nuevo_cliente* cliente){
+    if (cliente != NULL) {
+        buffer_destroy(cliente->payload);
+        free(cliente);
+    }
+}
+
+t_nuevo_cliente* esperar_handshake(int socket_fd){
 
     t_package* paquete = recv_package(socket_fd);
 
     if(paquete == NULL || paquete->opcode != HANDSHAKE){
         //Si no se recibe un paquete o no es un handshake, devolvemos error
         if(paquete) destroy_package(paquete);
-        return -1;
+        return NULL;
     }
 
-    buffer_read(paquete->buffer->stream, &modulo_origen, sizeof(t_modulo));
-
+    t_nuevo_cliente* nuevo_cliente = crear_nuevo_cliente(paquete->buffer);
+    
     destroy_package(paquete);
 
-    return modulo_origen;
+    return nuevo_cliente;
 
 }
+
 
 // ------------------------ Cliente / Servidor ------------------------
 

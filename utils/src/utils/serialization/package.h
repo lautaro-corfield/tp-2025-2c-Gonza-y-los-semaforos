@@ -9,6 +9,21 @@
 #include "utils/serialization/buffer.h"
 #include "utils/comunication/comunication.h"
 
+typedef enum {
+    HANDSHAKE, //-> OBLIGATORIO PARA EMPEAR A RECIBIR OPERACIONES
+    // QUERY CONTROL
+    EJECUTAR_QUERY,
+    // MASTER
+    LECTURA_WORKER,
+    ASIGNAR_QUERY,
+    // WORKER    
+    FIN_EJECUCION,
+    // STORAGE
+    TAG,
+    COMMIT,
+    FLUSH,
+    
+} op_code;
 
 /**
  * @struct t_package
@@ -22,6 +37,7 @@ typedef struct t_package {
     op_code opcode;       
     t_buffer* buffer;    
 } t_package;
+
 
 /**
  * @brief Crea un nuevo paquete con el opcode y buffer especificado

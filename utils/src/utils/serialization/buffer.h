@@ -96,7 +96,7 @@ int32_t buffer_read_int32(t_buffer *buffer);
  * 
  * @note La cadena retornada es una copia y debe liberarse con free()
  */
-char *buffer_read_string(t_buffer *buffer, int32_t *length);
+char *buffer_read_string(t_buffer *buffer);
 
 /**
  * @brief Lee un puntero del buffer

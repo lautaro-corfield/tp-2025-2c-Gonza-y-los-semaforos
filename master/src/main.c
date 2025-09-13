@@ -29,18 +29,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
 #include <utils/logger.h>
 #include <utils/protocol.h>
 #include <utils/keys.h>
 #include <utils/comunication/comunication.h>
+
+#include <commons/config.h>
+
 #include "master.h"
-#include "thread_args.h"
+#include "utils/thread_args.h"
 #include "qc_manager.h"
 #include "worker_manager.h"
 
-
-t_log* logger;
+// GLOBALS
+t_logger* logger;
 master_t* master; // MASTER vive como var global
+t_config* config;
 
 /*
  * main
@@ -60,16 +65,16 @@ master_t* master; // MASTER vive como var global
  */
 int main(int argc, char* argv[]) {
     /* 1) Configuración */
-    t_config* config = iniciar_config("src/.config");
+    config = config_create("src/.config");
     if (!config) {
         fprintf(stderr, "No se pudo abrir src/.config del Master\n");
         return 1;
     }
 
-    char* puerto_escucha = obtener_valor_string_config(config, KEY_PUERTO_ESCUCHA);
+    char* puerto_escucha = config_get_string_value(config, KEY_PUERTO_ESCUCHA);
 
     /* 2) Logger */
-    t_log* logger = iniciar_logger("master.log", "MASTER", true, LOG_LEVEL_INFO);
+    logger = logger_create("master.log", "MASTER", true, LOG_LEVEL_INFO);
     if (!logger) {
         config_destroy(config);
         return 2;
@@ -78,7 +83,7 @@ int main(int argc, char* argv[]) {
     /* 3) Estado global del Master */
     master = master_create(logger);
     if (!master) {
-        log_destroy(logger);
+        logger_destroy(logger);
         config_destroy(config);
         return 3;
     }
@@ -86,28 +91,24 @@ int main(int argc, char* argv[]) {
     /* 4) Servidor de escucha (bind/listen en `puerto_escucha`). */
     int server_fd = iniciar_servidor(NULL, puerto_escucha);
     if (server_fd < 0) {
-        log_error(logger, "No se pudo iniciar el servidor en puerto %s", puerto_escucha);
+        loggear_error(logger, "No se pudo iniciar el servidor en puerto %s", puerto_escucha);
         master_destroy(master);
-        log_destroy(logger);
+        logger_destroy(logger);
         config_destroy(config);
         return 4;
     }
-    log_info(logger, "Master escuchando en puerto %s", puerto_escucha);
+    loggear_info(logger, "Master escuchando en puerto %s", puerto_escucha);
 
     /* 5) Bucle de aceptación: un hilo por conexión entrante. */
     while (1) {
         int* client_fd = malloc(sizeof(int)); 
-        client_fd = esperar_cliente(server_fd); // Operacion BLOQUEANTE
+        *client_fd = esperar_cliente(server_fd); // Operacion BLOQUEANTE
         
         if (client_fd < 0) {
-            log_error(logger, "Error al aceptar cliente");
+            loggear_error(logger, "Error al aceptar cliente");
             free(client_fd);
             continue;
         }
-
-        thread_args_t* args = malloc(sizeof(thread_args_t));
-        args->master = master;
-        args->client_fd = client_fd;
 
         // Si se quisiese recibir parametros junto al tipo de cliente se deveria retornar una estructura tipo:
         /**
@@ -116,28 +117,32 @@ int main(int argc, char* argv[]) {
          *   buffer_t* payload; // NULL si no hay payload
          * } cliente_info_t;
          */
-        t_modulo modulo = obtener_tipo_cliente_conectado(client_fd);
-        
-        pthread_t thread;
+        t_nuevo_cliente* cliente = esperar_handshake(*client_fd);
 
-        switch (modulo)
+        if (cliente == NULL) {
+            loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
+            liberar_conexion(*client_fd);
+            free(client_fd);
+            continue;
+        }
+
+        thread_args_t* args = create_thread_args(client_fd, cliente);
+        
+        switch (cliente->modulo)
         {
         case MODULO_QC:
-            log_info(logger, "QC conectada (fd=%d)", client_fd);
-            pthread_create(&thread, NULL, atender_qc_manager, args);
-            pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
+            atender_qc_manager(args);
             break;
-    
+            
         case MODULO_WORKER:
-            log_info(logger, "Worker conectado (fd=%d)",client_fd);
+            pthread_t thread;
             pthread_create(&thread, NULL, atender_worker_manager, args);
             pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
             break;
 
         default:
-            log_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
-            liberar_conexion(client_fd);
-            free(args);
+            loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
+            destroy_thread_args(args);
             break;
 
         }
@@ -145,7 +150,8 @@ int main(int argc, char* argv[]) {
 
     liberar_conexion(server_fd);
     master_destroy(master);
-    log_destroy(logger);
+    logger_destroy(logger);
     config_destroy(config);
+    
     return 0;
 }

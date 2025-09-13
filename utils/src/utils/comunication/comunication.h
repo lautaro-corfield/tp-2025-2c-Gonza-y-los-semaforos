@@ -18,19 +18,20 @@ typedef enum {
     MODULO_STORAGE
 } t_modulo;
 
-typedef enum {
-    HANDSHAKE, //-> OBLIGATORIO PARA EMPEAR A RECIBIR OPERACIONES
-    EJECUTAR_QUERY,
-    LEER_QUERY,
-    LECTURA_WORKER,
-    FIN_EJECUCION,
-    ASIGNAR_QUERY,
-} op_code;
+typedef struct {
+    t_modulo modulo;
+    t_buffer* payload; // Contiene los argumentos serializados o NULL si no hay payload
+} t_nuevo_cliente;
 
+// CONECCION GRAL
 
 void autentificarse(int socket_fd, t_modulo modulo_origen);
+ 
+t_nuevo_cliente* esperar_handshake(int socket_fd);
 
-t_modulo obtener_tipo_cliente_conectado(int socket_fd);
+t_nuevo_cliente* crear_nuevo_cliente(t_buffer* buffer);
+
+void eliminar_nuevo_cliente(t_nuevo_cliente* cliente);
 
 // Cliente/servidor
 /**

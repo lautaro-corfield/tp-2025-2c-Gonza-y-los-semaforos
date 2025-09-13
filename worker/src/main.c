@@ -1,11 +1,10 @@
-#include <utils/hello.h>
+
 #include <utils/logger.h>
-#include <utils/config-file.h>
+#include <commons/config.h>
 #include <utils/comunication/comunication.h>
 #include <utils/protocol.h>
 #include <utils/keys.h>
 #include <utils/commons_structs.h>
-#include <commons/log.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -13,7 +12,7 @@
 
 static bool inicializar(worker_resources_t* res, int argc, char* argv[]);
 static bool conectar_a_servidores(worker_resources_t* res);
-static void procesar_logica_cp1(worker_resources_t* res);
+//static void procesar_logica_cp1(worker_resources_t* res);
 static void liberar_recursos(worker_resources_t* res);
 
 // --- Main ---
@@ -33,7 +32,7 @@ int main(int argc, char* argv[]) {
 
     // En el futuro, aquí iría el bucle principal de procesamiento de queries.
     // Para el Checkpoint 1, la lógica es una secuencia simple.
-    procesar_logica_cp1(&resources);
+    //procesar_logica_cp1(&resources);
 
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
@@ -42,56 +41,45 @@ int main(int argc, char* argv[]) {
 // --- Implementaciones ---
 
 static bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
-    saludar("worker");
-    res->base.logger = iniciar_logger("worker.log", "WORKER", true, LOG_LEVEL_INFO);
-    res->base.config = iniciar_config("src/.config");
+
+    res->base.logger = logger_create("worker.log", "WORKER", true, LOG_LEVEL_INFO);
+    res->base.config = config_create("src/.config");
     res->master_fd = -1;
     res->storage_fd = -1;
     res->worker_id = (argc > 1) ? argv[1] : "0";
 
     if (!res->base.config) {
-        log_error(res->base.logger, "No se pudo abrir src/.config del Worker");
+        loggear_error(res->base.logger, "No se pudo abrir src/.config del Worker");
         return false;
     }
     return true;
 }
 
 static bool conectar_a_master(worker_resources_t* res) {
-    char* ip_master = obtener_valor_string_config(res->base.config, KEY_IP_MASTER);
-    char* puerto_master = obtener_valor_string_config(res->base.config, KEY_PUERTO_MASTER);
+    char* ip_master = config_get_string_value(res->base.config, KEY_IP_MASTER);
+    char* puerto_master = config_get_string_value(res->base.config, KEY_PUERTO_MASTER);
 
     res->master_fd = crear_conexion(ip_master, puerto_master);
     if (res->master_fd < 0) {
-        log_error(res->base.logger, "No se pudo conectar al Master %s:%s", ip_master, puerto_master);
+        loggear_error(res->base.logger, "Fallo la conexión al Master (%s:%s)", ip_master, puerto_master);
         return false;
     }
 
-    char hs_buf[64];
-    snprintf(hs_buf, sizeof(hs_buf), PROTO_HANDSHAKE_WORKER ":%s", res->worker_id);
-    enviar_mensaje(hs_buf, res->master_fd);
-
-    char* hs_resp = recibir_mensaje(res->master_fd);
-    if (!hs_resp || strcmp(hs_resp, PROTO_HANDSHAKE_OK) != 0) {
-        log_error(res->base.logger, "Handshake con Master falló.");
-        free(hs_resp);
-        return false;
-    }
-
-    log_info(res->base.logger, "Conectado al Master %s:%s", ip_master, puerto_master);
-    free(hs_resp);
+    loggear_info(res->base.logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
+    
     return true;
 }
 
 static bool conectar_a_storage(worker_resources_t* res) {
-    char* ip_storage = obtener_valor_string_config(res->base.config, KEY_IP_STORAGE);
-    char* puerto_storage = obtener_valor_string_config(res->base.config, KEY_PUERTO_STORAGE);
+    char* ip_storage = config_get_string_value(res->base.config, KEY_IP_STORAGE);
+    char* puerto_storage = config_get_string_value(res->base.config, KEY_PUERTO_STORAGE);
 
     res->storage_fd = crear_conexion(ip_storage, puerto_storage);
     if (res->storage_fd < 0) {
-        log_error(res->base.logger, "No se pudo conectar a Storage %s:%s", ip_storage, puerto_storage);
+        loggear_error(res->base.logger, "Fallo la conexión a Storage %s:%s", ip_storage, puerto_storage);
         return false;
     }
-    log_info(res->base.logger, "Conectado a Storage %s:%s", ip_storage, puerto_storage);
+    loggear_info(res->base.logger, "## Conexión a Storage exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
     return true;
 }
 
@@ -100,7 +88,7 @@ static bool conectar_a_servidores(worker_resources_t* res) {
     if (!conectar_a_storage(res)) return false;
     return true;
 }
-
+/*
 static void procesar_logica_cp1(worker_resources_t* res) {
     // 1. Recibir Query del Master
     int query_id = -1;
@@ -116,9 +104,9 @@ static void procesar_logica_cp1(worker_resources_t* res) {
     const char* p2 = proto_payload_if_prefixed(msg, PROTO_PATH_QUERY);
     if (p2) {
         path_query = strdup(p2);
-        log_info(res->base.logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
+        loggear_info(res->base.logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", query_id, path_query);
     } else {
-        log_warning(res->base.logger, "No se recibió PATH_QUERY desde Master");
+        loggear_warning(res->base.logger, "No se recibió PATH_QUERY desde Master");
     }
     free(msg);
     free(path_query);
@@ -129,9 +117,9 @@ static void procesar_logica_cp1(worker_resources_t* res) {
     const char* p3 = proto_payload_if_prefixed(block_size_msg, PROTO_BLOCK_SIZE);
     if (p3) {
         int block_size = atoi(p3);
-        log_info(res->base.logger, "Tamaño de bloque informado por Storage: %d", block_size);
+        loggear_info(res->base.logger, "Tamaño de bloque informado por Storage: %d", block_size);
     } else {
-        log_warning(res->base.logger, "Respuesta inválida de Storage al GET_BLOCK_SIZE");
+        loggear_warning(res->base.logger, "Respuesta inválida de Storage al GET_BLOCK_SIZE");
     }
     free(block_size_msg);
 
@@ -148,10 +136,10 @@ static void procesar_logica_cp1(worker_resources_t* res) {
         enviar_mensaje(fin_buf, res->master_fd);
     }
 }
-
+*/
 static void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->master_fd);
     liberar_conexion(res->storage_fd);
     if (res->base.config) config_destroy(res->base.config);
-    if (res->base.logger) log_destroy(res->base.logger);
+    if (res->base.logger) logger_destroy(res->base.logger);
 }
