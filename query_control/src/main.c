@@ -20,7 +20,8 @@
 
 static bool inicializar(qc_resources_t* res, char* path_config);
 static bool conectar(qc_resources_t* res);
-static void handshake(int socket, char* path_query, int prioridad, t_logger* logger);
+static void realizar_handshake(int socket, t_logger* logger);
+static void enviar_query_al_master(int socket, char* path_query, int prioridad, t_logger* logger);
 static void procesar_respuestas_del_master(int socket, t_logger* logger);
 static void terminar_programa(qc_resources_t* res);
 
@@ -43,7 +44,8 @@ int main(int argc, char* argv[]) {
         abort();
     }
 
-    handshake(resources.socket_master, argv[2], atoi(argv[3]), resources.base.logger);
+    realizar_handshake(resources.socket_master, resources.base.logger);
+    enviar_query_al_master(resources.socket_master, argv[2], atoi(argv[3]), resources.base.logger);
     procesar_respuestas_del_master(resources.socket_master, resources.base.logger);
 
     terminar_programa(&resources);
@@ -78,18 +80,23 @@ static bool conectar(qc_resources_t* res) {
     return true;
 }
 
-static void handshake(int socket, char* path_query, int prioridad, t_logger* logger) {
+static void realizar_handshake(int socket, t_logger* logger) {
+    // Handshake de Query Control - sin argumentos, solo identificación como QC
+    autentificarse(socket, MODULO_QC);
+    loggear_info(logger, "Handshake con Master completado");
+}
+
+static void enviar_query_al_master(int socket, char* path_query, int prioridad, t_logger* logger) {
     loggear_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", path_query, prioridad);
 
     t_buffer* buffer = buffer_create(0);
     buffer_add_string(buffer, path_query);
     buffer_add_int32(buffer, prioridad);
 
-    t_package * paquete = create_package(HANDSHAKE, buffer);
+    t_package * paquete = create_package(EJECUTAR_QUERY, buffer);
 
     send_package(socket, paquete);
     destroy_package(paquete);
-
 }
 
 static void procesar_respuestas_del_master(int socket, t_logger* logger) {

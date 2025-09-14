@@ -65,17 +65,17 @@ echo ""
 echo "--- Iniciando los módulos para la prueba del Checkpoint 1 ---"
 
 echo "Iniciando Storage..."
-(cd "$REPO_DIR/storage" && ./bin/storage) &
+(cd "$REPO_DIR/storage" && ./bin/storage src/.config) &
 STORAGE_PID=$!
 
 echo "Iniciando Master..."
-(cd "$REPO_DIR/master" && ./bin/master) &
+(cd "$REPO_DIR/master" && ./bin/master src/.config) &
 MASTER_PID=$!
 
 sleep 2
 
 echo "Iniciando Worker..."
-(cd "$REPO_DIR/worker" && ./bin/worker 1) &
+(cd "$REPO_DIR/worker" && ./bin/worker src/.config 1) &
 
 echo "Iniciando Query Control..."
 (cd "$REPO_DIR/query_control" && ./bin/query_control src/.config "$QUERY_FILE" 5)

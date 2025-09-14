@@ -61,7 +61,7 @@ void buffer_add_int32(t_buffer *buffer, int32_t data);
  * 
  * @note No se almacena el null-terminator en el buffer
  */
-void buffer_add_string(t_buffer *buffer, char *string);
+void buffer_add_string(t_buffer *buffer,const char *string);
 
 /**
  * @brief Agrega un puntero al buffer

@@ -18,6 +18,7 @@ int main(int argc, char* argv[]) {
 
     if (argc != 2){
         loggear_error(logger, "Hay un error en los parametros pasados");
+        return 1;
     }
 
     t_config* config = config_create(argv[1]);

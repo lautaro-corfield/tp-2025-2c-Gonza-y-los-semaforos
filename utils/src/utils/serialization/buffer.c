@@ -24,7 +24,7 @@ void buffer_destroy(t_buffer *buffer){
     }
 }
 
-void buffer_add(t_buffer *buffer, void *data, int32_t size){
+void buffer_add(t_buffer *buffer, const void *data, int32_t size){
     if (buffer->offset + size > buffer->stream_size) {
         int32_t new_size = buffer->offset + size;
         buffer->stream = safe_realloc(buffer->stream, new_size);
@@ -40,7 +40,7 @@ void buffer_add_int32(t_buffer *buffer, int32_t data){
     buffer_add(buffer, &data, sizeof(int32_t));
 }
 
-void buffer_add_string(t_buffer *buffer,  char *string){
+void buffer_add_string(t_buffer *buffer, const char *string){
     int32_t length = strlen(string) + 1; // +1 para el '\0'
     buffer_add_int32(buffer, length);
     buffer_add(buffer, string, length);

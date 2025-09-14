@@ -12,6 +12,7 @@
 
 static bool inicializar(worker_resources_t* res, int argc, char* argv[]);
 static bool conectar_a_servidores(worker_resources_t* res);
+static void realizar_handshake_worker(int socket, const char* worker_id, t_logger* logger);
 //static void procesar_logica_cp1(worker_resources_t* res);
 static void liberar_recursos(worker_resources_t* res);
 
@@ -79,8 +80,11 @@ static bool conectar_a_master(worker_resources_t* res) {
         return false;
     }
 
+    // Enviar handshake con Worker ID
+    realizar_handshake_worker(res->master_fd, res->worker_id, res->base.logger);
+
     loggear_info(res->base.logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
-    
+
     return true;
 }
 
@@ -93,6 +97,10 @@ static bool conectar_a_storage(worker_resources_t* res) {
         loggear_error(res->base.logger, "Fallo la conexión a Storage %s:%s", ip_storage, puerto_storage);
         return false;
     }
+
+    // Handshake con Storage - solo identificación como Worker
+    autentificarse(res->storage_fd, MODULO_WORKER);
+
     loggear_info(res->base.logger, "## Conexión a Storage exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
     return true;
 }
@@ -101,6 +109,20 @@ static bool conectar_a_servidores(worker_resources_t* res) {
     if (!conectar_a_master(res)) return false;
     if (!conectar_a_storage(res)) return false;
     return true;
+}
+
+static void realizar_handshake_worker(int socket, const char* worker_id, t_logger* logger) {
+    // Crear buffer con tipo de módulo + worker ID
+    t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_WORKER;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
+    buffer_add_string(buffer, worker_id);
+
+    t_package* paquete = create_package(HANDSHAKE, buffer);
+    send_package(socket, paquete);
+    destroy_package(paquete);
+
+    loggear_info(logger, "Handshake enviado al Master con Worker ID: %s", worker_id);
 }
 
 static void liberar_recursos(worker_resources_t* res) {
