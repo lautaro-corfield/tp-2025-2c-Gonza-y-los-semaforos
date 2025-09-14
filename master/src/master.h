@@ -54,5 +54,3 @@ void master_worker_finished_query(worker_t* worker);
 
 int master_worker_count();
 int master_qc_count();
-
-#endif
