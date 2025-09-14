@@ -8,9 +8,8 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
-#include <globals.h>
 
-#endif
+
 
 typedef struct {
     
@@ -30,6 +29,7 @@ typedef struct {
 
 } master_t;
 
+extern master_t* master;
 
 void new_query_fifo(char * path_query, int prioridad);
 void new_query_prioridades(char * path_query, int prioridad);
@@ -54,3 +54,5 @@ void master_worker_finished_query(worker_t* worker);
 
 int master_worker_count();
 int master_qc_count();
+
+#endif

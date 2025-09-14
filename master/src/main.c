@@ -97,7 +97,7 @@ int main(int argc, char* argv[]) {
     int server_fd = iniciar_servidor(NULL, puerto_escucha);
     if (server_fd < 0) {
         loggear_error(logger, "No se pudo iniciar el servidor en puerto %s", puerto_escucha);
-        master_destroy(master);
+        master_destroy();
         logger_destroy(logger);
         config_destroy(config);
         return 4;
@@ -145,7 +145,7 @@ int main(int argc, char* argv[]) {
     }
 
     liberar_conexion(server_fd);
-    master_destroy(master);
+    master_destroy();
     logger_destroy(logger);
     config_destroy(config);
     
