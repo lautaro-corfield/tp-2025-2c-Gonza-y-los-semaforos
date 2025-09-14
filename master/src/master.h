@@ -5,6 +5,12 @@
 #include <utils/logger.h>
 #include <utils/commons_structs.h>
 #include <pthread.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <globals.h>
+
+#endif
 
 typedef struct {
     
@@ -29,24 +35,24 @@ void new_query_fifo(char * path_query, int prioridad);
 void new_query_prioridades(char * path_query, int prioridad);
 
 master_t* master_create();
-void master_destroy(master_t* master);
+void master_destroy();
 
-int master_register_qc(master_t* master, int fd, const char* path, const char* prioridad);
-void master_unregister_qc(master_t* master, int fd);
-qc_t* master_find_qc_by_id(master_t* master, int query_id);
+int master_register_qc(int fd, const char* path, const char* prioridad);
+void master_unregister_qc(int fd);
+qc_t* master_find_qc_by_id(int query_id);
 
-void master_register_worker(master_t* master, worker_t* worker);
-void master_unregister_worker(master_t* master, int fd);
-worker_t* master_find_worker_by_fd(master_t* master, int fd);
-worker_t* master_get_free_worker(master_t* master);
+void master_register_worker(worker_t* worker);
+void master_unregister_worker(int fd);
+worker_t* master_find_worker_by_fd(int fd);
+worker_t* master_get_free_worker();
 
-void master_add_pending_qc(master_t* master, qc_t* qc);
-qc_t* master_get_next_pending_qc(master_t* master);
+void master_add_pending_qc(qc_t* qc);
+qc_t* master_get_next_pending_qc();
 
-void master_assign_query_to_worker(master_t* master, worker_t* worker, qc_t* qc);
-void master_worker_finished_query(master_t* master, worker_t* worker);
+void master_assign_query_to_worker(worker_t* worker, qc_t* qc);
+void master_worker_finished_query(worker_t* worker);
 
-int master_worker_count(master_t* master);
-int master_qc_count(master_t* master);
+int master_worker_count();
+int master_qc_count();
 
 #endif

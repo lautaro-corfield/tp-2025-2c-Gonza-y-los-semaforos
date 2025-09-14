@@ -86,7 +86,7 @@ int main(int argc, char* argv[]) {
     }
 
     /* 3) Estado global del Master */
-    master = master_create(logger);
+    master = master_create();
     if (!master) {
         logger_destroy(logger);
         config_destroy(config);

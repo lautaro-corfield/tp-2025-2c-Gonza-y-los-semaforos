@@ -1,7 +1,5 @@
 #include "master.h"
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
+
 
 void new_query_fifo(char * path_query, int prioridad){
     
@@ -13,7 +11,7 @@ void new_query_prioridades(char * path_query, int prioridad){
 }
 
 // CREACION Y DESTRUCCION DEL MASTER
-master_t* master_create() {
+master_t* master_create(char * tipo_planificador) {
     master_t* master = malloc(sizeof(master_t));
     if (!master) return NULL;
     
@@ -30,7 +28,8 @@ master_t* master_create() {
         return NULL;
     }
     
-    char * tipo_planificador = "FIFO"; // Por defecto FIFO
+    //TODO: borrar luego
+    tipo_planificador = "FIFO"; // Por defecto FIFO
     if (strcmp(tipo_planificador, "FIFO") == 0) {
         master->new_query = new_query_fifo;
     } else {
@@ -49,7 +48,7 @@ master_t* master_create() {
     return master;
 }
 
-void master_destroy(master_t* master) {
+void master_destroy() {
     if (!master) return;
     
     list_destroy_and_destroy_elements(master->workers, free);
