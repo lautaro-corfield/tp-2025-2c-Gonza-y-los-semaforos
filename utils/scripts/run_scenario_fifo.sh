@@ -57,13 +57,13 @@ Q3="/tmp/query_C.txt"; echo "-- Q3 --" > "$Q3"
 echo "Q1=$Q1; Q2=$Q2; Q3=$Q3"
 
 echo "\n--- Iniciando Storage y Master ---"
-(cd "$REPO_DIR/storage" && ./bin/storage) & STORAGE_PID=$!
-(cd "$REPO_DIR/master" && ./bin/master) & MASTER_PID=$!
+(cd "$REPO_DIR/storage" && ./bin/storage src/.config) & STORAGE_PID=$!
+(cd "$REPO_DIR/master" && ./bin/master src/.config) & MASTER_PID=$!
 sleep 1
 
 echo "\n--- Iniciando 2 Workers (1 y 2) ---"
-(cd "$REPO_DIR/worker" && ./bin/worker 1) & W1_PID=$!
-(cd "$REPO_DIR/worker" && ./bin/worker 2) & W2_PID=$!
+(cd "$REPO_DIR/worker" && ./bin/worker src/.config 1) & W1_PID=$!
+(cd "$REPO_DIR/worker" && ./bin/worker src/.config 2) & W2_PID=$!
 sleep 0.5
 
 echo "\n--- Lanzando 3 Query Controls ---"
@@ -76,7 +76,7 @@ sleep 0.2
 # Un worker tardío para tomar la query pendiente (si quedó alguna)
 sleep 0.8
 echo "\n--- Iniciando Worker tardío (3) ---"
-(cd "$REPO_DIR/worker" && ./bin/worker 3) & W3_PID=$!
+(cd "$REPO_DIR/worker" && ./bin/worker src/.config 3) & W3_PID=$!
 
 echo "\n--- Esperando finalización de Query Controls ---"
 wait $QC1_PID $QC2_PID $QC3_PID
