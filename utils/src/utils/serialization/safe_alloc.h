@@ -1,4 +1,4 @@
-#ifndef UTLIS_SAFE_ALLOC_H
+#ifndef UTILS_SAFE_ALLOC_H
 #define UTILS_SAFE_ALLOC_H
 
 #include <stdio.h>
