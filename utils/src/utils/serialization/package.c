@@ -60,19 +60,16 @@ t_package* recv_package(int socket)
         return NULL; 
     }
 
-    void* buffer_stream_data = malloc(buffer_stream_size);
+    t_buffer* buffer = buffer_create(buffer_stream_size);
 
-    if (recv(socket, buffer_stream_data, buffer_stream_size, MSG_WAITALL) <= 0) {
-        free(buffer_stream_data); 
-        return NULL;
+    if (buffer_stream_size > 0) {
+        if (recv(socket, buffer->stream, buffer_stream_size, MSG_WAITALL) <= 0) {
+            buffer_destroy(buffer);
+            return NULL;
+        }
     }
 
-    t_buffer* buffer = buffer_create(buffer_stream_size);
-    buffer_add(buffer, buffer_stream_data, buffer_stream_size);
-
     t_package* package = create_package(opcode, buffer);
-
-    free(buffer_stream_data);
 
     return package;
 }

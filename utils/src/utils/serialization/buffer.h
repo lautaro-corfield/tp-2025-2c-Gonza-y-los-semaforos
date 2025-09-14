@@ -45,7 +45,7 @@ void buffer_destroy(t_buffer *buffer);
  * 
  * @warning data debe apuntar a una región válida de al menos 'size' bytes
  */
-void buffer_add(t_buffer *buffer, void *data, int32_t size);
+void buffer_add(t_buffer *buffer,const void *data, int32_t size);
 
 /**
  * @brief Agrega un entero de 32 bits al buffer

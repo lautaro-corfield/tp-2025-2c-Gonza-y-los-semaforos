@@ -20,8 +20,7 @@
 
 static bool inicializar(qc_resources_t* res, char* path_config);
 static bool conectar(qc_resources_t* res);
-static void realizar_handshake(int socket, t_logger* logger);
-static void enviar_query_al_master(int socket, char* path_query, int prioridad, t_logger* logger);
+static void enviar_handshake_y_query(int socket, char* path_query, int prioridad, t_logger* logger);
 static void procesar_respuestas_del_master(int socket, t_logger* logger);
 static void terminar_programa(qc_resources_t* res);
 
@@ -44,9 +43,9 @@ int main(int argc, char* argv[]) {
         abort();
     }
 
-    realizar_handshake(resources.socket_master, resources.base.logger);
-    enviar_query_al_master(resources.socket_master, argv[2], atoi(argv[3]), resources.base.logger);
-    procesar_respuestas_del_master(resources.socket_master, resources.base.logger);
+    enviar_handshake_y_query(resources.socket_master, argv[2], atoi(argv[3]), resources.base.logger);
+    // Para el checkpoint 1, no se procesa una respuesta compleja.
+    // procesar_respuestas_del_master(resources.socket_master, resources.base.logger);
 
     terminar_programa(&resources);
     return EXIT_SUCCESS;
@@ -80,48 +79,31 @@ static bool conectar(qc_resources_t* res) {
     return true;
 }
 
-static void realizar_handshake(int socket, t_logger* logger) {
-    // Handshake de Query Control - sin argumentos, solo identificación como QC
-    autentificarse(socket, MODULO_QC);
-    loggear_info(logger, "Handshake con Master completado");
-}
-
-static void enviar_query_al_master(int socket, char* path_query, int prioridad, t_logger* logger) {
+static void enviar_handshake_y_query(int socket, char* path_query, int prioridad, t_logger* logger) {
     loggear_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", path_query, prioridad);
 
     t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_QC;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
     buffer_add_string(buffer, path_query);
     buffer_add_int32(buffer, prioridad);
 
-    t_package * paquete = create_package(EJECUTAR_QUERY, buffer);
+    t_package * paquete = create_package(HANDSHAKE, buffer);
 
     send_package(socket, paquete);
     destroy_package(paquete);
+    loggear_info(logger, "Handshake y Query enviados al Master.");
 }
 
 static void procesar_respuestas_del_master(int socket, t_logger* logger) {
-    bool finalizada = false;
-    while (!finalizada) {
-        t_package* package = recv_package(socket); // Bloqueante
-
-        //printf("opcode: %d\n", package->opcode);
-
-        if (package == NULL) {
-            loggear_error(logger, "El Master se ha desconectado inesperadamente.");
-            break;
-        }
-        
-        switch (package->opcode){
-            case LECTURA_WORKER:
-                // TODO: Procesar lectura worker
-                break;
-            
-            default:    
-                finalizada = true;
-                break;
-        }
-
-        destroy_package(package);
+    // Para el checkpoint 1, el master no envía respuestas complejas.
+    // Se podría esperar un único paquete de confirmación/error si se quisiera.
+    t_package* paquete = recv_package(socket);
+    if (paquete == NULL) {
+        loggear_error(logger, "El Master se ha desconectado inesperadamente.");
+    } else {
+        loggear_info(logger, "Respuesta recibida del master con opcode %d", paquete->opcode);
+        destroy_package(paquete);
     }
 }
 
