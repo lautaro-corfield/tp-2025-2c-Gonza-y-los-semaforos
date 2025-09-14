@@ -86,7 +86,7 @@ int main(int argc, char* argv[]) {
     }
 
     /* 3) Estado global del Master */
-    master = master_create();
+    master = master_create(config_get_string_value(config, KEY_ALGORITMO_PLANIFICACION));
     if (!master) {
         logger_destroy(logger);
         config_destroy(config);

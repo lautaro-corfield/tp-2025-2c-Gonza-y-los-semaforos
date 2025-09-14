@@ -34,7 +34,7 @@ typedef struct {
 void new_query_fifo(char * path_query, int prioridad);
 void new_query_prioridades(char * path_query, int prioridad);
 
-master_t* master_create();
+master_t* master_create(char * tipo_planificador);
 void master_destroy();
 
 int master_register_qc(int fd, const char* path, const char* prioridad);
