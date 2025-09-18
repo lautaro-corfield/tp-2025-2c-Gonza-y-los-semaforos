@@ -9,8 +9,6 @@
 #include <stdio.h>
 #include <string.h>
 
-
-
 typedef struct {
     
     pthread_mutex_t mutex_lista_workers;
@@ -22,6 +20,12 @@ typedef struct {
     pthread_mutex_t mutex_lista_pendientes;
     t_list* pendientes;
     
+    pthread_mutex_t mutex_lista_exec;
+    t_list* exec;
+
+    pthread_mutex_t mutex_lista_exit;
+    t_list* exit;
+
     int next_query_id;
 
     // Metodo para creacion de nuevas queries segun planificador

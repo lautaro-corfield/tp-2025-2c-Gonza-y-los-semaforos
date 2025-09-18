@@ -132,6 +132,7 @@ int main(int argc, char* argv[]) {
                 break;
                 
             case MODULO_WORKER:
+                //agregar_worker();
                 pthread_t thread;
                 pthread_create(&thread, NULL, atender_worker_manager, args);
                 pthread_detach(thread); /* No bloqueamos al hilo principal con join. */

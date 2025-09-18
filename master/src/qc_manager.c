@@ -18,7 +18,7 @@ void atender_qc_manager(thread_args_t* args) {
                  client_fd, path_query, prioridad);
 
     // Lógica de planificación iría aquí
-    // master->new_query(path_query, prioridad);
+    //master->new_query(path_query, prioridad);
 
     // No hay respuesta que enviar en este modelo para el checkpoint
 

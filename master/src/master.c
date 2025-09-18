@@ -1,9 +1,10 @@
 #include "master.h"
 
-
 void new_query_fifo(char * path_query, int prioridad){
     
     // TODO : Implementar
+
+    //Paso 1. Agrego worker a la lista.
 }
 
 void new_query_prioridades(char * path_query, int prioridad){
@@ -59,6 +60,28 @@ void master_destroy() {
     pthread_mutex_destroy(&master->mutex_lista_workers);
     
     free(master);
+}
+
+//Workers
+void agregar_worker(int fd, char id[64], bool busy, int current_qid){
+    list_add(
+        master->workers, 
+        worker_create(fd, id, busy, current_qid)
+    );   
+}
+
+void eliminar_worker_condicion(bool(*condition)(void*)){
+    worker_t *worked_eliminado = list_remove_by_condition(master->workers, condition);
+    free(worked_eliminado);
+}
+
+worker_t* worker_create(int fd, char id[64], bool busy, int current_qid) {
+    worker_t* worker = malloc(sizeof(worker_t));
+    worker->fd = fd;
+    worker->id = id;
+    worker->busy = busy;
+    worker->current_qid = current_qid;
+    return worker;
 }
 
 

@@ -1,6 +1,5 @@
 #include "worker_manager.h"
 
-
 void * atender_worker_manager(void* args) {
 
     thread_args_t* args_local = (thread_args_t*) args;
@@ -18,8 +17,7 @@ void * atender_worker_manager(void* args) {
     destroy_thread_args(args_local);
     return NULL;
 
-    while (1)
-    {
+    while (1){
         t_package* package =  recv_package(*fd);
         switch (package->opcode){
             case LECTURA_WORKER:
@@ -35,6 +33,4 @@ void * atender_worker_manager(void* args) {
 
         destroy_package(package);
     }
-    
-
 }
