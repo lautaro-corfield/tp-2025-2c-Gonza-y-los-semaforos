@@ -17,8 +17,8 @@ void atender_qc_manager(thread_args_t* args) {
     loggear_info(logger, "## Recibida Query de QC (fd: %d): Path='%s', Prioridad=%d", 
                  client_fd, path_query, prioridad);
 
-    // Lógica de planificación iría aquí
-    //master->new_query(path_query, prioridad);
+    // Se delega la query al planificador. La comunicación con el QC termina aquí.
+    master->new_query(path_query, prioridad);
 
     // No hay respuesta que enviar en este modelo para el checkpoint
 

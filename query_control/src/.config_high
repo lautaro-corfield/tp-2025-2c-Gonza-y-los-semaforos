@@ -1,0 +1,5 @@
+PATH_QUERY=/home/avaca/Documentos/proyectos_personales/SO/tp_integrador/tp-2025-2c-Gonza-y-los-semaforos/utils/scripts/query_control/instructions_high_priority.txt
+PRIORIDAD=1
+IP_MASTER=127.0.0.1
+PUERTO_MASTER=8080
+LOG_LEVEL=INFO

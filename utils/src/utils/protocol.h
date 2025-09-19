@@ -3,27 +3,27 @@
 
 #include <stdbool.h>
 
-// Handshakes
-#define PROTO_HANDSHAKE_QC "HANDSHAKE_QC"
-#define PROTO_HANDSHAKE_WORKER "HANDSHAKE_WORKER"
-#define PROTO_HANDSHAKE_OK "HANDSHAKE_OK"
+typedef enum {
+    // Handshakes
+    HANDSHAKE,
+    HANDSHAKE_OK,
 
-// Mensajes Master <-> QC / Worker
-#define PROTO_PATH_QUERY "PATH_QUERY:"
-#define PROTO_PRIORIDAD "PRIORIDAD:"
-#define PROTO_QUERY_ID "QUERY_ID:"
+    // Master <-> Worker
+    QUERY_REQUEST,          // M -> W: Envía una nueva query para procesar
+    WORKER_PREEMPT,         // M -> W: Ordena al Worker pausar la query actual
+    PREEMPT_ACK,            // W -> M: Confirma que la query fue pausada
+    PREEMPT_CONTEXT,        // W -> M: Envía contexto de ejecución durante preemption
+    QUERY_RESULT,           // W -> M: Envía resultado parcial/final de la query
+    WORKER_DISCONNECTED,    // W -> M: Worker se desconecta
 
-// Worker -> Master
-#define PROTO_READ "READ:"
-#define PROTO_FIN "FIN:"
+    // Master <-> QC
+    NEW_QUERY,              // QC -> M: Envía una nueva query
+    QUERY_STATUS_UPDATE,    // M -> QC: Actualiza al QC sobre el estado de su query
 
-// Master -> QC
-#define PROTO_QC_READ "QC_READ:"
-#define PROTO_QC_FIN "QC_FIN:"
+    // Errores
+    OP_ERROR
+} op_code;
 
-// Worker <-> Storage (mock CP1)
-#define PROTO_GET_BLOCK_SIZE "GET_BLOCK_SIZE"
-#define PROTO_BLOCK_SIZE "BLOCK_SIZE:"
 
 // Helpers
 // Devuelve puntero al payload si msg comienza con prefix, o NULL.

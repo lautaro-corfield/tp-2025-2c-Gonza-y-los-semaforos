@@ -1,4 +1,5 @@
 #include "package.h"
+#include <errno.h>
 
 
 t_package* create_package(op_code opcode, t_buffer* buffer) 
@@ -64,6 +65,49 @@ t_package* recv_package(int socket)
 
     if (buffer_stream_size > 0) {
         if (recv(socket, buffer->stream, buffer_stream_size, MSG_WAITALL) <= 0) {
+            buffer_destroy(buffer);
+            return NULL;
+        }
+    }
+
+    t_package* package = create_package(opcode, buffer);
+
+    return package;
+}
+
+// Función para recibir paquetes en sockets no bloqueantes
+t_package* recv_package_nonblocking(int socket)
+{
+    op_code opcode;
+    int32_t buffer_stream_size;
+
+    // Intentar recibir sin MSG_WAITALL para sockets no bloqueantes
+    ssize_t bytes_received = recv(socket, &opcode, sizeof(op_code), 0);
+    if (bytes_received == 0) {
+        // Conexión cerrada por el peer
+        return NULL;
+    } else if (bytes_received < 0) {
+        // Error - verificar si es EAGAIN/EWOULDBLOCK (no hay datos)
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            return NULL; // No hay datos disponibles
+        } else {
+            return NULL; // Error real
+        }
+    } else if (bytes_received != sizeof(op_code)) {
+        // Recibidos datos parciales, problema
+        return NULL;
+    }
+
+    bytes_received = recv(socket, &buffer_stream_size, sizeof(int32_t), 0);
+    if (bytes_received != sizeof(int32_t)) {
+        return NULL;
+    }
+
+    t_buffer* buffer = buffer_create(buffer_stream_size);
+
+    if (buffer_stream_size > 0) {
+        bytes_received = recv(socket, buffer->stream, buffer_stream_size, 0);
+        if (bytes_received != buffer_stream_size) {
             buffer_destroy(buffer);
             return NULL;
         }

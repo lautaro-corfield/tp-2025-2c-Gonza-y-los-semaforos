@@ -8,22 +8,7 @@
 #include <sys/socket.h>
 #include "utils/serialization/buffer.h"
 #include "utils/comunication/comunication.h"
-
-typedef enum {
-    HANDSHAKE, //-> OBLIGATORIO PARA EMPEAR A RECIBIR OPERACIONES
-    // QUERY CONTROL
-    EJECUTAR_QUERY,
-    // MASTER
-    LECTURA_WORKER,
-    ASIGNAR_QUERY,
-    // WORKER    
-    FIN_EJECUCION,
-    // STORAGE
-    TAG,
-    COMMIT,
-    FLUSH,
-    
-} op_code;
+#include "utils/protocol.h" // Se incluye para usar el op_code unificado
 
 /**
  * @struct t_package
@@ -75,6 +60,13 @@ int send_package(int socket, t_package* package);
  * @return Paquete recibido, o NULL si hubo error
  */
 t_package* recv_package(int socket);
+
+/**
+ * @brief Recibe un paquete desde un socket no bloqueante
+ * @param socket Socket desde el cual se recibe
+ * @return Paquete recibido, o NULL si no hay datos o hubo error
+ */
+t_package* recv_package_nonblocking(int socket);
 
 
 #endif 
