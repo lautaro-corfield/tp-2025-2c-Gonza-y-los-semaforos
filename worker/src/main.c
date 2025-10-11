@@ -1,39 +1,5 @@
-#include <utils/logger.h>
-#include <commons/config.h>
-#include <utils/comunication/comunication.h>
-#include <utils/protocol.h>
-#include <utils/keys.h>
-#include <utils/commons_structs.h>
-#include <string.h>
-#include <stdlib.h>
-#include <unistd.h>
-#include <fcntl.h>
-#include <time.h> // Para el timestamp
-#include <stdio.h> // Para FILE*
-
-// --- Structs y Prototipos ---
-
-// Contexto de la query que se está ejecutando
-typedef struct {
-    qc_t* query;
-    int lines_processed; // Ejemplo de estado: líneas procesadas de un archivo
-} worker_execution_context_t;
-
-
-static bool inicializar(worker_resources_t* res, int argc, char* argv[]);
-static bool conectar_a_servidores(worker_resources_t* res);
-static void realizar_handshake_worker(int socket, const char* worker_id, t_logger* logger);
-static void liberar_recursos(worker_resources_t* res);
-
-// --- Lógica del Worker ---
-static void process_master_request(worker_resources_t* res, worker_execution_context_t* ctx);
-static void do_work_unit(worker_resources_t* res, worker_execution_context_t* ctx);
-static void handle_preemption(worker_resources_t* res, worker_execution_context_t* ctx);
-static void start_new_query(worker_resources_t* res, worker_execution_context_t* ctx, t_package* pkg);
-
-
+#include <main.h>
 // --- Main ---
-
 int main(int argc, char* argv[]) {
     worker_resources_t resources = {0};
     worker_execution_context_t context = { .query = NULL, .lines_processed = 0 };
@@ -48,29 +14,121 @@ int main(int argc, char* argv[]) {
         abort();
     }
 
-    // Hacemos el socket no bloqueante para el ciclo de instrucción
-    fcntl(resources.master_fd, F_SETFL, O_NONBLOCK);
-
     loggear_info(resources.base.logger, "Worker listo para recibir queries.");
 
-    while(1){
-        // 1. Chequear mensajes del Master (interrupciones)
-        process_master_request(&resources, &context);
+    bool *interrupcion = false;
 
-        // 2. Ejecutar una unidad de trabajo si hay una query activa
-        if (context.query != NULL && context.query->status == QUERY_EXECUTING) {
-            do_work_unit(&resources, &context);
-        }
+    //Creamos un hilo especifico para escuchar interrupciones.
+    pthread_t hilo_interrupter;
+    pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, (resources.interrupter_fd, &interrupcion));
+    pthread_detach(hilo_interrupter);
 
-        // Pequeña pausa para no saturar la CPU
-        usleep(100000); // 100ms
-    }
+	while (true){	
+		//Logica de eschuchar asignacion de QC
+		log_info(resources.base.logger, "Esperando asignacion de QC");
+		qc_resources_t* qc = recibir_query(resources.master_fd); //Se queda en espera a que le asignen un QC
+		
+		if (qc == NULL){
+			break;
+		}
+		
+		log_info(resources.base.logger, "QC %s asignado", qc->path);
+		
+		do {
+			//Logica de ejecucion de QC
+			t_instruccion* instruccion = obtener_siguiente_instruccion(qc);
+			ejecutando = ejecutar_instruccion(instruccion, conexion_principal);
+			usleep(timer); // Simulo que la instruccion tarda 2 segundos en ejecutarse
 
+			//Logica de eschuchar interrupcion de QC
+			pthread_mutex_lock(&mutex_interrupcion);
+			if (interrupcion){
+				interrupcion = false;
+				pthread_mutex_unlock(&mutex_interrupcion);
+				log_info(logger, "Atendiendo interrupcion");			
+				
+				finalizar_ejecucion(qc, conexion_principal);
+
+				ejecutando = false; // Solo para salir del do-while
+			} else {
+				pthread_mutex_unlock(&mutex_interrupcion);
+			}
+			
+		} while (ejecutando);
+		int32_t value = 2;
+		send(conexion_principal, &value, sizeof(int32_t), MSG_DONTWAIT);
+		log_info(logger, "QC %s finalizado", qc->path);
+		qc_destroy(qc);
+	}
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
 }
 
 // --- Implementaciones ---
+
+
+static qc_t* recibir_query(int socket_cliente){
+	// TODO : Conecion con el servidor para recibir QC
+	// Por ahora devuelvo un QC dummy
+	// Esperamos asignacion del MASTER
+    t_package* package = recv_package(socket_cliente);
+
+    if (package == NULL) {
+        return;
+    }
+
+    switch (package->opcode){
+        case QUERY_REQUEST:
+            loggear_info(res->base.logger, "Recibida nueva query.");
+            qc_t* qc = inicializar_qc();
+            return qc;  
+            break;
+        default:
+            break;
+    }
+
+    return NULL;
+}
+
+static qc_t * inicializar_qc(t_buffer data){
+    qc_t* qc = malloc(sizeof(qc_t));
+    qc->path = buffer_read_string(data);
+    qc->prioridad = = malloc(sizeof(int));
+    buffer_read(data, &qc->prioridad, sizeof(int));
+    qc->pc = 0;
+
+    //Leer instrucciones de archivo
+    qc->instrucciones = leer_instrucciones_de_archivo(qc->path);
+
+    //Deberiamos controlar que pasa si qc->instrucciones es una lista vacia.
+}
+
+static t_list leer_instrucciones_de_archivo(char* path){
+    t_list* instrucciones = list_create();
+    FILE* archivo = fopen(path, "r");
+    if (archivo == NULL) {
+        return instrucciones;
+    }
+    char linea[256];
+    while (fgets(linea, sizeof(linea), archivo) != NULL) {
+        //ej: CREATE MATERIAS:BASE
+        char* operador = strtok(linea, " ");
+        int operando1 = atoi(strtok(NULL, ":"));
+        int operando2 = atoi(strtok(NULL, " "));
+        t_instruccion* instruccion = crear_instruccion(operador, operando1, operando2);
+        list_add(instrucciones, instruccion);
+    }
+    fclose(archivo);
+    return instrucciones;
+}
+
+static t_instruccion * crear_instruccion(char* operador, char operando1, char operando2){
+    t_instruccion* instruccion = malloc(sizeof(t_instruccion));
+    instruccion->operador = operador;
+    instruccion->operando1 = operando1;
+    instruccion->operando2 = operando2;
+    return instruccion
+}
 
 static void process_master_request(worker_resources_t* res, worker_execution_context_t* ctx) {
     t_package* package = recv_package(res->master_fd);
@@ -261,6 +319,23 @@ static bool conectar_a_master(worker_resources_t* res) {
     return true;
 }
 
+static bool conectar_interrupter_master(worker_resources_t* res){
+    char* ip_master = config_get_string_value(res->base.config, KEY_IP_MASTER);
+    char* puerto_master = config_get_string_value(res->base.config, KEY_PUERTO_MASTER);
+
+    res->interrupter_fd = crear_conexion(ip_master, puerto_master);
+    if (res->master_fd < 0) {
+        loggear_error(res->base.logger, "Fallo la conexión Interrupter a Master (%s:%s)", ip_master, puerto_master);
+        return false;
+    }
+
+    realizar_handshake_worker(res->interrupter_fd, res->worker_id, res->base.logger);
+
+    loggear_info(res->base.logger, "## Conexión Interrupter a Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
+
+    return true;
+}
+
 static bool conectar_a_storage(worker_resources_t* res) {
     char* ip_storage = config_get_string_value(res->base.config, KEY_IP_STORAGE);
     char* puerto_storage = config_get_string_value(res->base.config, KEY_PUERTO_STORAGE);
@@ -280,6 +355,7 @@ static bool conectar_a_storage(worker_resources_t* res) {
 
 static bool conectar_a_servidores(worker_resources_t* res) {
     if (!conectar_a_master(res)) return false;
+    if (!conectar_interrupter_master(res)) return false;
     // if (!conectar_a_storage(res)) return false; // Deshabilitado para pruebas sin storage
     return true;
 }
@@ -296,6 +372,17 @@ static void realizar_handshake_worker(int socket, const char* worker_id, t_logge
 
     loggear_info(logger, "Handshake enviado al Master con Worker ID: %s", worker_id);
 }
+
+void set_interruption(int fd_interrupt, bool *interruption){
+    // Si hay interrupcion deberia dejar de escuchar ?
+    while(true){
+        t_package* result = recv_package(fd_interrupt);
+        if (result == 1){
+            *interruption = true;
+        }
+    }
+}
+
 
 static void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->master_fd);
