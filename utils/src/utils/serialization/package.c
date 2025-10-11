@@ -31,7 +31,12 @@ int send_package(int socket, t_package* package)
 
 void* serialize_package(t_package* package, int32_t* total_size) 
 {
-    *total_size = sizeof(op_code) + sizeof(int32_t) + package->buffer->stream_size;
+    if (package->buffer != NULL){
+        *total_size = sizeof(op_code) + sizeof(int32_t) + package->buffer->stream_size;
+    } else {
+        *total_size = sizeof(op_code) + sizeof(int32_t);
+    }
+    
 
     void* stream = malloc(*total_size); 
 
@@ -40,10 +45,17 @@ void* serialize_package(t_package* package, int32_t* total_size)
     memcpy(stream + offset, &(package->opcode), sizeof(op_code));
     offset += sizeof(op_code);
 
-    memcpy(stream + offset, &(package->buffer->stream_size), sizeof(int32_t));
-    offset += sizeof(int32_t);
+    if (package->buffer != NULL) {
+        
+        memcpy(stream + offset, &(package->buffer->stream_size), sizeof(int32_t));
+        offset += sizeof(int32_t);
 
-    memcpy(stream + offset, package->buffer->stream, package->buffer->stream_size);
+        memcpy(stream + offset, package->buffer->stream, package->buffer->stream_size);
+
+    } else {
+        int32_t zero_size = 0;
+        memcpy(stream + offset, &zero_size, sizeof(int32_t));
+    }
 
     return stream;
 }

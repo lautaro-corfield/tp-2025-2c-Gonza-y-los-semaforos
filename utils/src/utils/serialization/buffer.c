@@ -1,8 +1,5 @@
 #include "buffer.h"
 
-//TODO : Definir safe_malloc, safe_calloc y safe_realloc en un .h aparte
-//TODO : Borrrar los logs, no corresponden loggear en esta capa
-
 t_buffer *buffer_create(int32_t size){
 
     t_buffer *buffer = safe_malloc(sizeof(t_buffer));

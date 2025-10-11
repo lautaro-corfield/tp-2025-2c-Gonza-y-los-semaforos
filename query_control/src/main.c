@@ -12,103 +12,163 @@
 #include <utils/commons_structs.h>
 
 #include <commons/config.h>
-
+#include <commons/string.h>
 
 // Constantes y helpers movidos a utils/protocol.h
 
 // --- Prototipos de Funciones ---
 
-static bool inicializar(qc_resources_t* res, char* path_config);
-static bool conectar(qc_resources_t* res);
-static void enviar_handshake_y_query(int socket, char* path_query, int prioridad, t_logger* logger);
-static void procesar_respuestas_del_master(int socket, t_logger* logger);
-static void terminar_programa(qc_resources_t* res);
+static void init(int argc, char* argv[]);
+bool handshake(int socket);
+
+// Variables Globales
+/**
+ * Variables globales
+ * socket_master: Socket de conexión con el Master
+ * logger: Logger para registrar eventos y errores
+ * config: Configuración cargada desde el archivo de configuración
+ * 
+ * Si se levantan hilos deberán de requerirlos/definilos mediante
+ * extern <tipo> <nombre>;
+ */
+
+t_log* logger;
+t_config* config;
+int socket_master;
+char* path_query;
+int prioridad;
 
 // --- Main ---
 int main(int argc, char* argv[]) {
-    if (argc != 4) {
-        //fprintf(stderr, "Uso: %s [archivo_config] [archivo_query] [prioridad]\n", argv[0]);
-        abort();
+
+    init(argc, argv);
+
+    bool respuesta = handshake(socket_master);
+
+    if (!respuesta) {
+        log_destroy(logger);
+        config_destroy(config);
+        close(socket_master);
+        return EXIT_FAILURE;
     }
 
-    qc_resources_t resources = {0};
+    bool ejecutar = true;
+    while(ejecutar){
 
-    if (!inicializar(&resources, argv[1])) {
-        terminar_programa(&resources);
-        abort();
+        t_package* paquete = recv_package(socket_master);
+
+        if (paquete == NULL) {
+            log_info(logger, "El Master se ha desconectado. Saliendo...");
+            break;
+        }
+
+        switch (paquete->opcode) {
+            case QUERY_READ:
+                char * lectura = buffer_read_string(paquete->buffer);
+                log_info(logger, "## Lectura realizada: File <File:Tag>, contenido: %s",lectura);
+                free(lectura);
+                break;
+
+            case END_QUERY:
+                char * motivo = buffer_read_string(paquete->buffer);
+                log_error(logger, "## Query Finalizada - %s", motivo);
+                free(motivo);
+                ejecutar = false;
+                break;
+
+
+            default:
+                log_warning(logger, "Operación desconocida recibida del Master. Terminado ejecución.");
+                ejecutar = false;
+                break;
+        }
+
+        destroy_package(paquete);
     }
-
-    if (!conectar(&resources)) {
-        terminar_programa(&resources);
-        abort();
-    }
-
-    enviar_handshake_y_query(resources.socket_master, argv[2], atoi(argv[3]), resources.base.logger);
-    // Para el checkpoint 1, no se procesa una respuesta compleja.
-    // procesar_respuestas_del_master(resources.socket_master, resources.base.logger);
-
-    terminar_programa(&resources);
+    
+    log_destroy(logger);
+    config_destroy(config);
+    close(socket_master);
     return EXIT_SUCCESS;
 }
 
 // --- Implementación de Funciones ---
 
-static bool inicializar(qc_resources_t* res, char* path_config) {
-    res->base.logger = logger_create("query_control.log", "QUERY_CONTROL", true, LOG_LEVEL_INFO);
-    res->base.config = config_create(path_config);
+void init(int argc, char* argv[]){
 
-    if (!res->base.config) {
-        loggear_error(res->base.logger, "No se pudo abrir el archivo de configuración en: %s", path_config);
+    if (argc != 4) {
+        printf("Cantidad de argumentos incorrecta: %d\n", argc);
+        printf("Se esperaba: %s [archivo_config] [archivo_query] [prioridad]\n", argv[0]);
+        abort();
+    }
+
+    config = config_create(argv[1]);
+
+    if (config == NULL) {
+        printf("No se pudo abrir el archivo de configuración en: %s\n", argv[1]);
+        abort();
+    }
+
+    path_query = argv[2];
+    prioridad = atoi(argv[3]);
+    
+    char* ip_master = config_get_string_value(config, KEY_IP_MASTER);
+    char* puerto_master = config_get_string_value(config, KEY_PUERTO_MASTER);
+
+    t_log_level log_level = log_level_from_string(config_get_string_value(config, KEY_LOG_LEVEL));
+    logger = log_create("QC.log", "QUERY_CONTROL", true, log_level);
+
+    if (logger == NULL) {
+        printf("No se pudo crear el logger\n");
+        config_destroy(config);
+        abort();
+    }
+    
+    socket_master = crear_conexion(ip_master, puerto_master);
+
+    if (socket_master <= 0)
+    {
+        log_info(logger, "No se pudo conectar al Master en %s:%s", ip_master, puerto_master);
+        config_destroy(config);
+        log_destroy(logger);
+        abort();
+    }
+
+    log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
+}
+
+
+bool handshake(int socket){
+    t_buffer* args = buffer_create(0);
+    buffer_add_int32(args, MODULO_QC);
+    buffer_add_string(args, path_query);
+    buffer_add_int32(args, prioridad);
+
+
+    t_package* paquete_handshake = create_package(HANDSHAKE, args);
+    int send = send_package(socket_master, paquete_handshake);
+    destroy_package(paquete_handshake);
+
+    if (send <= 0) {
+        log_error(logger, "Error al enviar el handshake al Master");
         return false;
     }
+    
+    t_package* paquete_respuesta = recv_package(socket_master);
+
+    if (paquete_respuesta == NULL ) {
+        log_error(logger, "No se recibió respuesta del Master al handshake");
+        return false;
+    }
+
+    if(paquete_respuesta->opcode != HANDSHAKE_OK){
+        log_error(logger, "Error Handshake rechazado por el Master");
+        return false;
+    }
+    
+    destroy_package(paquete_respuesta);
+    log_info(logger, "Handshake aceptado por el Master");
+
     return true;
 }
 
-static bool conectar(qc_resources_t* res) {
-    const char* ip_master = config_get_string_value(res->base.config, KEY_IP_MASTER);
-    const char* puerto_master = config_get_string_value(res->base.config, KEY_PUERTO_MASTER);
-
-    res->socket_master = crear_conexion(ip_master, puerto_master);
-    if (res->socket_master < 0) {
-        loggear_error(res->base.logger, "Fallo la conexión al Master (%s:%s)", ip_master, puerto_master);
-        return false;
-    }
-
-    loggear_info(res->base.logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
-
-    return true;
-}
-
-static void enviar_handshake_y_query(int socket, char* path_query, int prioridad, t_logger* logger) {
-    loggear_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", path_query, prioridad);
-
-    t_buffer* buffer = buffer_create(0);
-    t_modulo modulo = MODULO_QC;
-    buffer_add(buffer, &modulo, sizeof(t_modulo));
-    buffer_add_string(buffer, path_query);
-    buffer_add_int32(buffer, prioridad);
-
-    t_package * paquete = create_package(HANDSHAKE, buffer);
-
-    send_package(socket, paquete);
-    destroy_package(paquete);
-    loggear_info(logger, "Handshake y Query enviados al Master.");
-}
-
-static void procesar_respuestas_del_master(int socket, t_logger* logger) {
-    // Para el checkpoint 1, el master no envía respuestas complejas.
-    // Se podría esperar un único paquete de confirmación/error si se quisiera.
-    t_package* paquete = recv_package(socket);
-    if (paquete == NULL) {
-        loggear_error(logger, "El Master se ha desconectado inesperadamente.");
-    } else {
-        loggear_info(logger, "Respuesta recibida del master con opcode %d", paquete->opcode);
-        destroy_package(paquete);
-    }
-}
-
-static void terminar_programa(qc_resources_t* res) {
-    if (res->socket_master > 0) liberar_conexion(res->socket_master);
-    if (res->base.config) config_destroy(res->base.config);
-    if (res->base.logger) logger_destroy(res->base.logger);
-}

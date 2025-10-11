@@ -18,8 +18,9 @@ typedef enum {
 
     // Master <-> QC
     NEW_QUERY,              // QC -> M: Envía una nueva query
-    QUERY_STATUS_UPDATE,    // M -> QC: Actualiza al QC sobre el estado de su query
-
+    QUERY_READ,             // M -> QC: Actualiza al QC sobre el estado de su query
+    END_QUERY,              // M -> QC: Informa que la query ha finalizado
+    
     // Errores
     OP_ERROR
 } op_code;
