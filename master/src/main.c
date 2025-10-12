@@ -132,12 +132,39 @@ int main(int argc, char* argv[]) {
                 break;
                 
             case MODULO_WORKER:
-                //agregar_worker();
-                pthread_t thread;
-                pthread_create(&thread, NULL, atender_worker_manager, args);
-                pthread_detach(thread); /* No bloqueamos al hilo principal con join. */
+                worker_t * worker = master_find_worker_by_fd(*client_fd);
+
+                if (worker == NULL){
+                    worker_t new_worker = malloc(sizeof(worker_t));
+                    new_worker->fd = cliente->payload->fd;
+                    new_worker->id = cliente->payload->id;
+                    new_worker->state = WORKER_STATE_FREE;
+                    new_worker->current_qid = -1; // Como no tiene query asignado, le pongo -1.
+                    new_worker->last_activity = time(NULL); // last_activity no se si es necesario.
+                    new_worker->preempt_ctx = init_preemption_context(); // preempt no se si es necesario.
+
+                    master_register_worker(new_worker); //Agrego ese worker a la lista de workers
+                    
+                    loggear_info(logger, "## Se conecta el Worker %s (FD: %d) - Total: %d - Pendiente de interrupt", new_worker->id, new_worker->fd, master_worker_count()); 
+                    
+                    pthread_mutex_init(&new_worker->inicializado, NULL);
+
+                    pthread_t thread;
+                    pthread_create(&thread, NULL, atender_worker, args);
+                    pthread_detach(thread);
+                }else{ 
+                    //finalizar_ejecucion de worker me mandaria aca el pc hasta donde ejecuto.
+                    worker->pc = buffer_read_int32(cliente->payload);
+                }
+
                 break;
 
+            case MODULO_WORKER_INTERRUPT:
+                worker_t * worker = master_find_worker_by_fd(*client_fd);
+                
+       			worker->fd_innterrupt = buffer_read_int32(cliente->payload); //Hay que utilizar alguna f de lectura de buffer ??
+                pthread_mutex_unlock(&worker->inicializado);
+                break;
             default:
                 loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
                 destroy_thread_args(args);

@@ -15,6 +15,7 @@ typedef enum {
     MODULO_QC,
     MODULO_MASTER,
     MODULO_WORKER,
+    MODULO_WORKER_INTERRUPT,
     MODULO_STORAGE
 } t_modulo;
 

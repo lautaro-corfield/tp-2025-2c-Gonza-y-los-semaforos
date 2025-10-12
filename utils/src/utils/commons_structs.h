@@ -46,13 +46,14 @@ typedef struct {
     int fd;
     char id[64];
     worker_state_t state;           // Estado robusto en lugar de bool busy
-    int current_qid;
+    int current_qid;                // es el id del query control asignado ??
     preemption_context_t preempt_ctx;  // Contexto de preemption
     time_t last_activity;           // Para detectar workers inactivos
+    pthread_mutex_t inicializado;    //mutex para manejar inicializacion - Se inicializa cuando el interrupt se conecta a master.
 } worker_t;
 
 // Representa un Query Control conectado y su solicitud
-typedef struct {
+/*typedef struct {
     int32_t fd;
     uint32_t query_id;
     char* path;
@@ -61,7 +62,36 @@ typedef struct {
     query_execution_context_t* execution_context; // Contexto para reanudar
     time_t created_time;   // Para aging
     time_t last_scheduled; // Para estadísticas
+} qc_t;*/
+
+typedef struct {
+    char* path;
+    int pc;
+    int prioridad;
+    t_list* instrucciones;
+    query_status_t status; // Estado actual de la query
 } qc_t;
+
+/*
+EJEMPLO: 
+
+Operador: CREATE
+    Operando 1: MATERIAS:BASE
+
+Operador: TRUNCATE
+    Operando 1: MATERIAS:BASE
+    Operando 2: 1024
+
+Operador: WRITE
+    Operando 1: MATERIAS:BASE
+    Operando 2: 0
+    Operando 3: SISTEMAS_OPERATIVOS
+*/
+typedef struct {
+    char* operador;
+    char** operandos;
+    int cantidad_operandos;
+} t_instruccion;
 
 // Recursos comunes del proceso Worker
 typedef struct {
@@ -73,6 +103,7 @@ typedef struct {
 typedef struct {
     app_resources_base_t base;
     int master_fd;
+    int interrupter_fd;
     int storage_fd;
     const char* worker_id;
 } worker_resources_t;
