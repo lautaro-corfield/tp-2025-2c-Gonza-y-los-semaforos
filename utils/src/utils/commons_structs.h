@@ -72,11 +72,25 @@ typedef struct {
     query_status_t status; // Estado actual de la query
 } qc_t;
 
-//Va a cambiar segun instruccion
-typedef struct{
+/*
+EJEMPLO: 
+
+Operador: CREATE
+    Operando 1: MATERIAS:BASE
+
+Operador: TRUNCATE
+    Operando 1: MATERIAS:BASE
+    Operando 2: 1024
+
+Operador: WRITE
+    Operando 1: MATERIAS:BASE
+    Operando 2: 0
+    Operando 3: SISTEMAS_OPERATIVOS
+*/
+typedef struct {
     char* operador;
-    char* operando1;
-    char* operando2;
+    char** operandos;
+    int cantidad_operandos;
 } t_instruccion;
 
 // Recursos comunes del proceso Worker

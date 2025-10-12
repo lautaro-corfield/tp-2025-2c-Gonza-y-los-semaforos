@@ -17,7 +17,7 @@ int main(int argc, char* argv[]) {
     loggear_info(resources.base.logger, "Worker listo para recibir queries.");
 
     bool *interrupcion = false;
-
+    bool *ejecutando = false;
     //Creamos un hilo especifico para escuchar interrupciones.
     pthread_t hilo_interrupter;
     pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, (resources.interrupter_fd, &interrupcion));
@@ -25,29 +25,29 @@ int main(int argc, char* argv[]) {
 
 	while (true){	
 		//Logica de eschuchar asignacion de QC
-		log_info(resources.base.logger, "Esperando asignacion de QC");
-		qc_resources_t* qc = recibir_query(resources.master_fd); //Se queda en espera a que le asignen un QC
+		loggear_info(resources.base.logger, "Esperando asignacion de QC");
+		qc_resources_t* qc = recibir_query(resources.master_fd, resources.base.logger); //Se queda en espera a que le asignen un QC
 		
 		if (qc == NULL){
+		    loggear_info(resources.base.logger, "Error, QC es NULL");
 			break;
 		}
 		
-		log_info(resources.base.logger, "QC %s asignado", qc->path);
+		loggear_info(resources.base.logger, "QC %s asignado", qc->path);
 		
 		do {
 			//Logica de ejecucion de QC
 			t_instruccion* instruccion = obtener_siguiente_instruccion(qc);
-			ejecutando = ejecutar_instruccion(instruccion, conexion_principal);
-			usleep(timer); // Simulo que la instruccion tarda 2 segundos en ejecutarse
+			ejecutando = ejecutar_instruccion(instruccion, resources.master_fd);
 
 			//Logica de eschuchar interrupcion de QC
 			pthread_mutex_lock(&mutex_interrupcion);
 			if (interrupcion){
 				interrupcion = false;
 				pthread_mutex_unlock(&mutex_interrupcion);
-				log_info(logger, "Atendiendo interrupcion");			
+				loggear_info(resources.base.logger, "Atendiendo interrupción");			
 				
-				finalizar_ejecucion(qc, conexion_principal);
+				finalizar_ejecucion(qc, resources.master_fd, resources.base.logger);
 
 				ejecutando = false; // Solo para salir del do-while
 			} else {
@@ -55,9 +55,12 @@ int main(int argc, char* argv[]) {
 			}
 			
 		} while (ejecutando);
+
+
+        // Debemos mandarle algo tipado tipo FIN DE QUERY ?
 		int32_t value = 2;
 		send(conexion_principal, &value, sizeof(int32_t), MSG_DONTWAIT);
-		log_info(logger, "QC %s finalizado", qc->path);
+		log_info(resources.base.logger, "QC %s finalizado", qc->path);
 		qc_destroy(qc);
 	}
     liberar_recursos(&resources);
@@ -66,11 +69,7 @@ int main(int argc, char* argv[]) {
 
 // --- Implementaciones ---
 
-
-static qc_t* recibir_query(int socket_cliente){
-	// TODO : Conecion con el servidor para recibir QC
-	// Por ahora devuelvo un QC dummy
-	// Esperamos asignacion del MASTER
+static qc_t* recibir_query(int socket_cliente, t_logger * logger){
     t_package* package = recv_package(socket_cliente);
 
     if (package == NULL) {
@@ -79,8 +78,8 @@ static qc_t* recibir_query(int socket_cliente){
 
     switch (package->opcode){
         case QUERY_REQUEST:
-            loggear_info(res->base.logger, "Recibida nueva query.");
-            qc_t* qc = inicializar_qc();
+            loggear_info(logger, "Recibida nueva query.");
+            qc_t* qc = inicializar_qc(package->buffer, logger);
             return qc;  
             break;
         default:
@@ -90,7 +89,7 @@ static qc_t* recibir_query(int socket_cliente){
     return NULL;
 }
 
-static qc_t * inicializar_qc(t_buffer data){
+static qc_t * inicializar_qc(t_buffer data, t_logger *logger){
     qc_t* qc = malloc(sizeof(qc_t));
     qc->path = buffer_read_string(data);
     qc->prioridad = = malloc(sizeof(int));
@@ -98,37 +97,101 @@ static qc_t * inicializar_qc(t_buffer data){
     qc->pc = 0;
 
     //Leer instrucciones de archivo
-    qc->instrucciones = leer_instrucciones_de_archivo(qc->path);
-
-    //Deberiamos controlar que pasa si qc->instrucciones es una lista vacia.
+    qc->instrucciones = leer_instrucciones_de_archivo(qc->path, logger);
 }
 
-static t_list leer_instrucciones_de_archivo(char* path){
+static t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
     t_list* instrucciones = list_create();
     FILE* archivo = fopen(path, "r");
     if (archivo == NULL) {
+        loggear_info(logger, "Error ar intentar leer instrucciones desde archivo.");
         return instrucciones;
     }
+
     char linea[256];
     while (fgets(linea, sizeof(linea), archivo) != NULL) {
-        //ej: CREATE MATERIAS:BASE
-        char* operador = strtok(linea, " ");
-        int operando1 = atoi(strtok(NULL, ":"));
-        int operando2 = atoi(strtok(NULL, " "));
-        t_instruccion* instruccion = crear_instruccion(operador, operando1, operando2);
-        list_add(instrucciones, instruccion);
+        linea[strcspn(linea, "\n")] = 0;
+        // Ignorar líneas vacías
+        if (strlen(linea) == 0) continue;
+
+        char* tokens[16];  // max 16 tokens por línea
+        int token_count = 0;
+
+        char* token = strtok(linea, " ");
+        while (token && token_count < 16) {
+            tokens[token_count++] = token;
+            token = strtok(NULL, " ");
+        }
+
+        if (token_count == 0) continue;
+
+        char* operador = tokens[0];
+        char** operandos = &tokens[1];
+        int cantidad_operandos = token_count - 1;
+
+        t_instruccion* inst = crear_instruccion(operador, operandos, cantidad_operandos);
+        list_add(instrucciones, inst);
     }
+
     fclose(archivo);
     return instrucciones;
 }
 
-static t_instruccion * crear_instruccion(char* operador, char operando1, char operando2){
-    t_instruccion* instruccion = malloc(sizeof(t_instruccion));
-    instruccion->operador = operador;
-    instruccion->operando1 = operando1;
-    instruccion->operando2 = operando2;
-    return instruccion
+static t_instruccion* crear_instruccion(char* operador, char** operandos, int cantidad_operandos) {
+    t_instruccion* inst = malloc(sizeof(t_instruccion));
+    inst->operador = strdup(operador);
+    inst->cantidad_operandos = cantidad_operandos;
+
+    if (cantidad_operandos > 0) {
+        inst->operandos = malloc(sizeof(char*) * cantidad_operandos);
+        for (int i = 0; i < cantidad_operandos; i++) {
+            inst->operandos[i] = strdup(operandos[i]);
+        }
+    } else {
+        inst->operandos = NULL;
+    }
+
+    return inst;
 }
+
+static t_instruccion* obtener_siguiente_instruccion(qc_t* qc)
+{	
+	if (qc->pc > list_size(qc->instrucciones)){
+		return NULL;
+	}
+	
+	t_instruccion* instruccion = list_get(qc->instrucciones, qc->pc);
+	qc->pc++;
+	return instruccion;
+}
+
+static bool ejecutar_instruccion(t_instruccion* instruccion, int conexion_principal){
+	if (instruccion == NULL){
+		return false;
+	}
+
+    //TO DO: Enviar instruccion al storage.
+
+	return true;
+}
+
+void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger logger){
+    //Cuando finaliza la ejecucion mando el pc.
+
+    t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_WORKER;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
+    buffer_add_int32(buffer, qc->pc);
+
+    t_package * paquete = create_package(HANDSHAKE, buffer);
+
+    send_package(socket, paquete);
+
+	log_info(logger, "Finalizando ejecucion del QC %s", qc->path);
+	qc_destroy(qc);
+	return;
+}
+
 
 static void process_master_request(worker_resources_t* res, worker_execution_context_t* ctx) {
     t_package* package = recv_package(res->master_fd);
