@@ -39,8 +39,15 @@
 
 #include "master.h"
 #include "utils/thread_args.h"
-#include "qc_manager.h"
-#include "worker_manager.h"
+
+#include "structs/worker_struct.h"
+#include "structs/qc_struct.h"
+
+#include "asistants/qc_manager.h"
+#include "asistants/qc_observer.h"
+#include "asistants/worker_manager.h"
+
+#include "schedule/planificador.h"
 
 // GLOBALS
 t_logger* logger;
@@ -79,7 +86,8 @@ int main(int argc, char* argv[]) {
     char* puerto_escucha = config_get_string_value(config, KEY_PUERTO_ESCUCHA);
 
     /* 2) Logger */
-    logger = logger_create("master.log", "MASTER", true, LOG_LEVEL_INFO);
+    t_log_level level = log_level_from_string(config_get_string_value(config, KEY_LOG_LEVEL));
+    logger = logger_create("master.log", "MASTER", true, level);
     if (!logger) {
         config_destroy(config);
         return 2;
@@ -93,11 +101,14 @@ int main(int argc, char* argv[]) {
         return 3;
     }
 
+    pthread_t planificador;
+    pthread_create(&planificador, NULL, planificador, NULL);
+
     /* 4) Servidor de escucha (bind/listen en `puerto_escucha`). */
     int server_fd = iniciar_servidor(NULL, puerto_escucha);
     if (server_fd < 0) {
         loggear_error(logger, "No se pudo iniciar el servidor en puerto %s", puerto_escucha);
-        master_destroy();
+        //master_destroy();
         logger_destroy(logger);
         config_destroy(config);
         return 4;
@@ -119,55 +130,96 @@ int main(int argc, char* argv[]) {
 
         if (cliente == NULL) {
             loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
+            
+            // Avisamos al cliente que hubo un error en el handshake
+            t_buffer* buffer = buffer_create(0);
+            t_package* paquete_handshake_error = create_package(AUTHENTICATION_ERROR, buffer);
+            send_package(*client_fd, paquete_handshake_error);
+            destroy_package(paquete_handshake_error);
+
             liberar_conexion(*client_fd);
             free(client_fd);
             continue;
         }
 
-        thread_args_t* args = create_thread_args(client_fd, cliente);
+        //thread_args_t* args = create_thread_args(client_fd, cliente);
         
         switch (cliente->modulo){
             case MODULO_QC:
-                atender_qc_manager(args);
+                
+                //Recuperamos argumentos del QC
+                char* path_query = buffer_read_string(cliente->payload);
+                int prioridad = buffer_read_int32(cliente->payload);
+
+                qc_t * qc = master_new_query(path_query, prioridad, client_fd);
+
+                // Cramos un hilo para escuchar desconexion del QC
+                pthread_t thread;
+                pthread_create(&thread, NULL, qc_observer, qc);
+                pthread_detach(thread);
+
+                // Enviamos el OK al QC
+                t_buffer* buffer = buffer_create(0);
+                t_package* paquete_handshake_ok = create_package(HANDSHAKE_OK, buffer);
+                send_package(*client_fd, paquete_handshake_ok);
+                destroy_package(paquete_handshake_ok);
+
+                loggear_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d",path_query, prioridad, qc->id, master_nivel_multiprogramacion());
+                free(path_query);
+
                 break;
                 
             case MODULO_WORKER:
-                worker_t * worker = master_find_worker_by_fd(*client_fd);
+                //Recuperamos argumentos del Worker
+                int worker_id = buffer_read_int32(cliente->payload);
 
-                if (worker == NULL){
-                    worker_t new_worker = malloc(sizeof(worker_t));
-                    new_worker->fd = cliente->payload->fd;
-                    new_worker->id = cliente->payload->id;
-                    new_worker->state = WORKER_STATE_FREE;
-                    new_worker->current_qid = -1; // Como no tiene query asignado, le pongo -1.
-                    new_worker->last_activity = time(NULL); // last_activity no se si es necesario.
-                    new_worker->preempt_ctx = init_preemption_context(); // preempt no se si es necesario.
+                worker_t * worker = worker_create(worker_id, client_fd);
 
-                    master_register_worker(new_worker); //Agrego ese worker a la lista de workers
-                    
-                    loggear_info(logger, "## Se conecta el Worker %s (FD: %d) - Total: %d - Pendiente de interrupt", new_worker->id, new_worker->fd, master_worker_count()); 
-                    
-                    pthread_mutex_init(&new_worker->inicializado, NULL);
+                // Creamos un hilo para atender al Worker
+                pthread_t thread;
+                pthread_create(&thread, NULL, atender_worker, worker);
+                pthread_detach(thread);
 
-                    pthread_t thread;
-                    pthread_create(&thread, NULL, atender_worker, args);
-                    pthread_detach(thread);
-                }else{ 
-                    //finalizar_ejecucion de worker me mandaria aca el pc hasta donde ejecuto.
-                    worker->pc = buffer_read_int32(cliente->payload);
-                }
+                // Enviamos el OK al Worker
+                t_buffer* buffer = buffer_create(0);
+                t_package* paquete_handshake_ok = create_package(HANDSHAKE_OK, buffer);
+                send_package(*client_fd, paquete_handshake_ok);
+                destroy_package(paquete_handshake_ok);
+                
+                loggear_info(logger, "## Se conecta el Worker %d (fd: %d) - Cantidad total de Workers: %d", worker->id, worker->fd, master_worker_count()); 
 
                 break;
 
             case MODULO_WORKER_INTERRUPT:
-                worker_t * worker = master_find_worker_by_fd(*client_fd);
+                //Recuperamos argumentos del Worker
+                int worker_id = buffer_read_int32(cliente->payload);
                 
-       			worker->fd_innterrupt = buffer_read_int32(cliente->payload); //Hay que utilizar alguna f de lectura de buffer ??
-                pthread_mutex_unlock(&worker->inicializado);
+                worker_t * worker = master_find_worker_by_id(worker_id);
+                worker->fd_interruptor = client_fd;
+                
+                // Enviamos el OK al Worker
+                t_buffer* buffer = buffer_create(0);
+                t_package* paquete_handshake_ok = create_package(HANDSHAKE_OK, buffer);
+                send_package(*client_fd, paquete_handshake_ok);
+                destroy_package(paquete_handshake_ok);
+
+                loggear_info(logger, "Se conecta el puerto Interrupt del Worker %d (fd: %d).", worker->id, worker->fd); 
+                
+                // Habilitamos al Worker Manager a empezar a atender al Worker.
+                sem_post(worker->inicializado);
+                
                 break;
+
             default:
+            
+                t_buffer* buffer = buffer_create(0);
+                t_package* paquete_handshake_ok = create_package(AUTHENTICATION_ERROR, buffer);
+                send_package(*client_fd, paquete_handshake_ok);
+                destroy_package(paquete_handshake_ok);
+
+                close(*client_fd);
+                free(client_fd);
                 loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
-                destroy_thread_args(args);
                 break;
         }
     }

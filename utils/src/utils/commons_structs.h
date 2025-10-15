@@ -42,15 +42,15 @@ typedef struct {
 } query_execution_context_t;
 
 // Identifica un Worker conectado al Master (versión robusta)
-typedef struct {
-    int fd;
-    char id[64];
-    worker_state_t state;           // Estado robusto en lugar de bool busy
-    int current_qid;                // es el id del query control asignado ??
-    preemption_context_t preempt_ctx;  // Contexto de preemption
-    time_t last_activity;           // Para detectar workers inactivos
-    pthread_mutex_t inicializado;    //mutex para manejar inicializacion - Se inicializa cuando el interrupt se conecta a master.
-} worker_t;
+// typedef struct {
+//     int fd;
+//     char id[64];
+//     worker_state_t state;               // Estado robusto en lugar de bool busy
+//     int current_qid;                    // es el id del query control asignado ??
+//     preemption_context_t preempt_ctx;   // Contexto de preemption
+//     time_t last_activity;               // Para detectar workers inactivos
+//     pthread_mutex_t inicializado;       //mutex para manejar inicializacion - Se inicializa cuando el interrupt se conecta a master.
+// } worker_t;
 
 // Representa un Query Control conectado y su solicitud
 /*typedef struct {
@@ -64,13 +64,13 @@ typedef struct {
     time_t last_scheduled; // Para estadísticas
 } qc_t;*/
 
-typedef struct {
-    char* path;
-    int pc;
-    int prioridad;
-    t_list* instrucciones;
-    query_status_t status; // Estado actual de la query
-} qc_t;
+// typedef struct {
+//     char* path;
+//     int pc;
+//     int prioridad;
+//     t_list* instrucciones;
+//     query_status_t status; // Estado actual de la query
+// } qc_t;
 
 /*
 EJEMPLO: 

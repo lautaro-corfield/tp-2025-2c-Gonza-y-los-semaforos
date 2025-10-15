@@ -7,6 +7,7 @@ typedef enum {
     // Handshakes
     HANDSHAKE,
     HANDSHAKE_OK,
+    AUTHENTICATION_ERROR,
 
     // Master <-> Worker
     QUERY_REQUEST,          // M -> W: Envía una nueva query para procesar
@@ -14,6 +15,7 @@ typedef enum {
     PREEMPT_ACK,            // W -> M: Confirma que la query fue pausada
     PREEMPT_CONTEXT,        // W -> M: Envía contexto de ejecución durante preemption
     QUERY_RESULT,           // W -> M: Envía resultado parcial/final de la query
+    WORKER_INTERRUPT,       // W -> M: Avisa que fue interrumpido
     WORKER_DISCONNECTED,    // W -> M: Worker se desconecta
 
     // Master <-> QC

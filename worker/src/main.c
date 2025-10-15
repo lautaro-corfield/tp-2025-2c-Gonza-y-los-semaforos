@@ -18,12 +18,13 @@ int main(int argc, char* argv[]) {
 
     bool *interrupcion = false;
     bool *ejecutando = false;
+
     //Creamos un hilo especifico para escuchar interrupciones.
     pthread_t hilo_interrupter;
     pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, (resources.interrupter_fd, &interrupcion));
     pthread_detach(hilo_interrupter);
 
-	while (true){	
+	while (true){
 		//Logica de eschuchar asignacion de QC
 		loggear_info(resources.base.logger, "Esperando asignacion de QC");
 		qc_resources_t* qc = recibir_query(resources.master_fd, resources.base.logger); //Se queda en espera a que le asignen un QC

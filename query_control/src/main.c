@@ -52,6 +52,8 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    log_info(logger,"## Solicitud de ejecución de Query: %s, prioridad: %d", path_query, prioridad);
+
     bool ejecutar = true;
     while(ejecutar){
 
@@ -64,9 +66,11 @@ int main(int argc, char* argv[]) {
 
         switch (paquete->opcode) {
             case QUERY_READ:
+                char* file_tag = buffer_read_string(paquete->buffer);
                 char * lectura = buffer_read_string(paquete->buffer);
-                log_info(logger, "## Lectura realizada: File <File:Tag>, contenido: %s",lectura);
+                log_info(logger, "## Lectura realizada: File <%s>, contenido: %s",file_tag,lectura);
                 free(lectura);
+                free(file_tag);
                 break;
 
             case END_QUERY:
