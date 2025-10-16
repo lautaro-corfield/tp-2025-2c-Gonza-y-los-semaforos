@@ -5,8 +5,6 @@ extern t_logger* logger; // Logger global, definido en main.c
 // --- Forward Declarations de helpers internos ---
 static void remove_qc_from_list(t_list* list, qc_t* qc);
 static void remove_worker_from_list(t_list* list, worker_t* worker);
-static qc_t* remove_qc_by_id(t_list* list, int id);
-static worker_t* remove_worker_by_id(t_list* list, int worker_id);
 
 // --- Gestión de Estructuras del Master ---
 
@@ -70,17 +68,6 @@ void master_destroy() {
     free(master);
 }
 
-qc_t* master_new_query(char * path_query, int  prioridad, int* client_fd){
-
-    qc_t * qc = qc_create(client_fd, path_query, prioridad);
-
-    new(qc);
-
-    sem_post(&master->queries_pendientes);
-
-    return qc;
-}
-
 
 qc_t* next_query_fifo(){
     pthread_mutex_lock(&master->mutex_lista_queries);
@@ -109,15 +96,6 @@ qc_t* next_query_prioridades(){
     return mejor;
 }
 
-qc_t* siguiente_qc_a_ejecutar(worker_t* worker){
-    
-    qc_t* qc = master->next_query();
-
-    exec(qc, worker);
-
-    return qc;
-}
-
 // -- METRICAS
 int master_nivel_multiprogramacion(){
     pthread_mutex_lock(&master->mutex_lista_queries);
@@ -142,28 +120,26 @@ void master_register_worker(worker_t* worker) {
     pthread_mutex_unlock(&master->mutex_lista_workers);
 }
 
-worker_t* master_unregister_worker(int worker_id) {
-    worker_t* worker = NULL;
+void master_unregister_worker(worker_t* worker){
 
-    pthread_mutex_lock(&master->mutex_lista_workers);
-    worker = remove_worker_by_id(master->workers, worker_id);
-    pthread_mutex_unlock(&master->mutex_lista_workers);
-    if (worker == NULL) {
-        return NULL;
+    if (worker == NULL)
+    {
+        return;
     }
-
+    
     if (worker->qc_asignado != NULL) {
-        exit_query(worker->qc_asignado->id);
+        exit_query(worker->qc_asignado);
     }
 
     pthread_mutex_lock(&master->mutex_lista_workers);
+    
+    remove_worker_from_list(master->workers, worker);
     remove_worker_from_list(master->workers_libres, worker);
+
     pthread_mutex_unlock(&master->mutex_lista_workers);
 
-    return worker;
+
 }
-
-
 
 // -- "Metodos" privados
 
@@ -187,48 +163,20 @@ static void remove_worker_from_list(t_list* list, worker_t* worker) {
     }
 }
 
-static qc_t* remove_qc_by_id(t_list* list, int id) {
-    if (!list) return NULL;
-    for (int i = 0; i < list_size(list); i++) {
-        qc_t* candidate = list_get(list, i);
-        if (candidate != NULL && candidate->id == id) {
-            return list_remove(list, i);
-        }
-    }
-    return NULL;
-}
-
-static worker_t* remove_worker_by_id(t_list* list, int worker_id) {
-    if (!list) return NULL;
-    for (int i = 0; i < list_size(list); i++) {
-        worker_t* candidate = list_get(list, i);
-        if (candidate != NULL && candidate->id == worker_id) {
-            return list_remove(list, i);
-        }
-    }
-    return NULL;
-}
-
-
-
 // -- CAMBIOS DE ESTADOS
 void new(qc_t* qc) {
     pthread_mutex_lock(&master->mutex_next_query_id);
     qc->id = master->next_query_id++;
     pthread_mutex_unlock(&master->mutex_next_query_id);
 
-    qc->estado = NEW;
-    qc->worker_asignado = NULL;
-
-    pthread_mutex_lock(&master->mutex_cola_new);
-    queue_push(master->new, qc);
-    pthread_mutex_unlock(&master->mutex_cola_new);
-
     pthread_mutex_lock(&master->mutex_lista_queries);
     qc->estado = READY;
     list_add(master->queries, qc);
     list_add(master->ready, qc);
     pthread_mutex_unlock(&master->mutex_lista_queries);
+
+
+    sem_post(&master->queries_pendientes); // Como una Query entro a READY, damos señal de que hay queries pendientes
 }
 
 void ready(qc_t* qc) {
@@ -237,7 +185,7 @@ void ready(qc_t* qc) {
 
     if (qc->estado == EXEC) {
         remove_qc_from_list(master->exec, qc);
-        if (qc->worker_asignado != NULL) {
+        if (qc->worker_asignado != NULL) {              // Si paso EXEC -> READY se libera el WORKER
             worker_t* worker = qc->worker_asignado;
             qc->worker_asignado = NULL;
             worker->qc_asignado = NULL;
@@ -253,10 +201,19 @@ void ready(qc_t* qc) {
 
     pthread_mutex_unlock(&master->mutex_lista_queries);
     pthread_mutex_unlock(&master->mutex_lista_workers);
+
+
+    sem_post(&master->queries_pendientes); // Como una Query entro a READY, damos señal de que hay queries pendientes
 }
 
-void exec(qc_t* qc, worker_t* worker) {
-    if (worker == NULL) return;
+qc_t* exec(worker_t* worker) {
+
+    sem_wait(&master->queries_pendientes); //Se bloquea Hasta que haya un QC para atender
+
+    if (worker == NULL) return NULL;
+
+    qc_t* qc = master->next_query();
+    if (qc == NULL) return NULL;
 
     pthread_mutex_lock(&master->mutex_lista_workers);
     pthread_mutex_lock(&master->mutex_lista_queries);
@@ -276,20 +233,18 @@ void exec(qc_t* qc, worker_t* worker) {
 
     pthread_mutex_unlock(&master->mutex_lista_queries);
     pthread_mutex_unlock(&master->mutex_lista_workers);
+
+    return qc;
 }
 
-qc_t* exit_query(int query_id){
+void exit(qc_t* qc){
+
+    if (qc == NULL) return;
 
     pthread_mutex_lock(&master->mutex_lista_workers);
     pthread_mutex_lock(&master->mutex_lista_queries);
 
-    qc_t* qc = remove_qc_by_id(master->queries, query_id);
-
-    if (qc == NULL) {
-        pthread_mutex_unlock(&master->mutex_lista_queries);
-        pthread_mutex_unlock(&master->mutex_lista_workers);
-        return NULL;
-    }
+    remove_qc_from_list(master->queries, qc);
 
     if (qc->estado == READY) {
         remove_qc_from_list(master->ready, qc);
@@ -304,10 +259,9 @@ qc_t* exit_query(int query_id){
         }
     }
     qc->estado = EXIT;
-    list_add(master->exit, qc);
+    list_add(master->exit, qc); // Se acumulan en lista exit, sino se puede no guardar, retornar y el usuario debe liberar.
 
     pthread_mutex_unlock(&master->mutex_lista_queries);
     pthread_mutex_unlock(&master->mutex_lista_workers);
 
-    return qc;
 }

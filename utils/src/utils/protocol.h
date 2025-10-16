@@ -11,9 +11,6 @@ typedef enum {
 
     // Master <-> Worker
     QUERY_REQUEST,          // M -> W: Envía una nueva query para procesar
-    WORKER_PREEMPT,         // M -> W: Ordena al Worker pausar la query actual
-    PREEMPT_ACK,            // W -> M: Confirma que la query fue pausada
-    PREEMPT_CONTEXT,        // W -> M: Envía contexto de ejecución durante preemption
     QUERY_RESULT,           // W -> M: Envía resultado parcial/final de la query
     WORKER_INTERRUPT,       // W -> M: Avisa que fue interrumpido
     WORKER_DISCONNECTED,    // W -> M: Worker se desconecta

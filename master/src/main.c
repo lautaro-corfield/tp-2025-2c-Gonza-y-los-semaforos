@@ -141,8 +141,6 @@ int main(int argc, char* argv[]) {
             free(client_fd);
             continue;
         }
-
-        //thread_args_t* args = create_thread_args(client_fd, cliente);
         
         switch (cliente->modulo){
             case MODULO_QC:
@@ -151,8 +149,11 @@ int main(int argc, char* argv[]) {
                 char* path_query = buffer_read_string(cliente->payload);
                 int prioridad = buffer_read_int32(cliente->payload);
 
-                qc_t * qc = master_new_query(path_query, prioridad, client_fd);
 
+                qc_t * qc = qc_create(client_fd, path_query, prioridad);
+
+                new(qc);
+                        
                 // Cramos un hilo para escuchar desconexion del QC
                 pthread_t thread;
                 pthread_create(&thread, NULL, qc_observer, qc);

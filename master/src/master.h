@@ -41,31 +41,35 @@ typedef struct {
 
 extern master_t* master;
 
+// --- Gestión de Estructuras del Master ---
+
 master_t* master_create(char * tipo_planificador);
+
+void wrapper_master_destroy(void* elem);
+void wrapper_qc_destroy(void* elem);
+
 void master_destroy();
 
-// -- Mensajes
-
-qc_t* master_new_query(char * path_query, int  prioridad, int* client_fd);
-qc_t* exit_query(int query_id);
+qc_t* next_query_fifo();
+qc_t* next_query_prioridades();
 
 // -- METRICAS
-
-int master_worker_count();
 int master_nivel_multiprogramacion();
-
-// --- Algoritmos de Planificacion
-qc_t* next_query_fifo(void);
-qc_t* next_query_prioridades(void);
-
-qc_t* siguiente_qc_a_ejecutar(worker_t* worker);
+int master_worker_count();
 
 // --- Gestión de Workers ---
-void master_register_worker(worker_t* worker);
-worker_t* master_unregister_worker(int worker_id);
 
-int master_worker_count();
-int master_nivel_multiprogramacion();
+void master_register_worker(worker_t* worker);
+void master_unregister_worker(worker_t* worker);
+
+// -- CAMBIOS DE ESTADOS
+void new(qc_t* qc);
+
+void ready(qc_t* qc);
+
+qc_t* exec(worker_t* worker);
+
+void exit(qc_t* qc);
 
 
 

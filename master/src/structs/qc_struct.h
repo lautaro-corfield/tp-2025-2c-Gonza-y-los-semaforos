@@ -21,7 +21,7 @@ typedef enum {
 
 typedef struct {
     int* fd;
-    char* path;
+    char* nombre_archivo;
     int32_t prioridad;
     pthread_mutex_t prioridad_mutex;
     worker_t * worker_asignado;
@@ -33,7 +33,7 @@ typedef struct {
 /**
  * INFO: Debe liberarse con qc_destroy(qc_t * qc)
  */
-qc_t * qc_create(int* fd_client, char* path_query, int32_t prioridad);
+qc_t * qc_create(int* fd_client, char* nombre_archivo, int32_t prioridad);
 
 /**
  * 
