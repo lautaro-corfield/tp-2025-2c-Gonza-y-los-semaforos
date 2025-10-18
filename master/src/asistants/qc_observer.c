@@ -1,5 +1,6 @@
 
 #include "qc_observer.h"
+#include "master_handle_qc_disconnect.h"
 
 
 void * qc_observer(void * args){
@@ -11,10 +12,15 @@ void * qc_observer(void * args){
     int bytes_received = recv(*(qc->fd), &dummy, sizeof(dummy), 0);
 
     if (bytes_received <= 0){
-        loggear_info(logger, "## Se desconectó el Query Control (fd: %d). Archivo: %s, Prioridad: %d", *(qc->fd), qc->path, qc->prioridad);
+        if (qc_get_estado(qc) == EXIT){
+            return NULL;
+        }
+        
+        loggear_info(logger, "## Se desconectó el Query Control (fd: %d). Archivo: %s, Prioridad: %d", *(qc->fd), qc->nombre_archivo, qc_get_prioridad(qc));
 
-        master_handle_qc_disconnect(qc);
-
+        master_qc_disconnected(qc);
+    } else {
+        loggear_warning(logger, "## Se leyo contenido del Query Control (fd: %d). Archivo: %s, Contenido: %c", *(qc->fd), qc->nombre_archivo,dummy);
     }
 
     return NULL;

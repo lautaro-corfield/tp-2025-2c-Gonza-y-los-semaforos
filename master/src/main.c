@@ -1,30 +1,4 @@
-/*
- * Master – Punto de entrada del proceso
- * ------------------------------------------------------------
- * Responsabilidades del módulo:
- * - Cargar configuración y levantar el logger.
- * - Inicializar el estado global del Master (`master_t`).
- * - Crear un servidor TCP que acepta conexiones entrantes.
- * - Por cada conexión, crear un hilo que realiza el handshake
- *   y delega el manejo a los managers correspondientes:
- *     - QC (Query Controller): `atender_qc_manager`.
- *     - Worker: `atender_worker_manager`.
- *
- * Modelo de concurrencia:
- * - Un hilo principal acepta clientes en bucle infinito.
- * - Cada cliente se atiende en un hilo separado (detach), que
- *   transfiere el `fd` al manager adecuado y termina.
- * - El estado compartido `master_t` contiene listas y un mutex;
- *   los managers deben sincronizar el acceso a dicho estado.
- *
- * Protocolo de handshakes (utils/protocol.h):
- * - QC -> Master:        "HANDSHAKE_QC"
- * - Worker -> Master:    "HANDSHAKE_WORKER[:<id>]"
- * - Master -> QC/Worker: "HANDSHAKE_OK"
- *   Nota: el prefijo "HANDSHAKE_WORKER" tiene 16 caracteres; por eso
- *   se utiliza `strncmp(msg, PROTO_HANDSHAKE_WORKER, 16)` y, si hay un
- *   carácter ':' en `msg[16]`, el ID comienza en `msg + 17`.
- */
+
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -43,11 +17,8 @@
 #include "structs/worker_struct.h"
 #include "structs/qc_struct.h"
 
-#include "asistants/qc_manager.h"
-#include "asistants/qc_observer.h"
 #include "asistants/worker_manager.h"
-
-#include "schedule/planificador.h"
+#include "asistants/qc_manager.h"
 
 // GLOBALS
 t_logger* logger;
@@ -101,9 +72,6 @@ int main(int argc, char* argv[]) {
         return 3;
     }
 
-    pthread_t planificador;
-    pthread_create(&planificador, NULL, planificador, NULL);
-
     /* 4) Servidor de escucha (bind/listen en `puerto_escucha`). */
     int server_fd = iniciar_servidor(NULL, puerto_escucha);
     if (server_fd < 0) {
@@ -149,24 +117,12 @@ int main(int argc, char* argv[]) {
                 char* path_query = buffer_read_string(cliente->payload);
                 int prioridad = buffer_read_int32(cliente->payload);
 
-
                 qc_t * qc = qc_create(client_fd, path_query, prioridad);
-
-                new(qc);
-                        
-                // Cramos un hilo para escuchar desconexion del QC
-                pthread_t thread;
-                pthread_create(&thread, NULL, qc_observer, qc);
-                pthread_detach(thread);
-
-                // Enviamos el OK al QC
-                t_buffer* buffer = buffer_create(0);
-                t_package* paquete_handshake_ok = create_package(HANDSHAKE_OK, buffer);
-                send_package(*client_fd, paquete_handshake_ok);
-                destroy_package(paquete_handshake_ok);
-
-                loggear_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d",path_query, prioridad, qc->id, master_nivel_multiprogramacion());
                 free(path_query);
+
+                pthread_t thread;
+                pthread_create(&thread, NULL, atender_qc, qc);
+                pthread_detach(thread);
 
                 break;
                 
@@ -187,16 +143,11 @@ int main(int argc, char* argv[]) {
                 send_package(*client_fd, paquete_handshake_ok);
                 destroy_package(paquete_handshake_ok);
                 
-                loggear_info(logger, "## Se conecta el Worker %d (fd: %d) - Cantidad total de Workers: %d", worker->id, worker->fd, master_worker_count()); 
-
                 break;
 
             case MODULO_WORKER_INTERRUPT:
                 //Recuperamos argumentos del Worker
                 int worker_id = buffer_read_int32(cliente->payload);
-                
-                worker_t * worker = master_find_worker_by_id(worker_id);
-                worker->fd_interruptor = client_fd;
                 
                 // Enviamos el OK al Worker
                 t_buffer* buffer = buffer_create(0);
@@ -204,10 +155,12 @@ int main(int argc, char* argv[]) {
                 send_package(*client_fd, paquete_handshake_ok);
                 destroy_package(paquete_handshake_ok);
 
-                loggear_info(logger, "Se conecta el puerto Interrupt del Worker %d (fd: %d).", worker->id, worker->fd); 
+                worker_t * worker = master_get_pending_worker(worker_id);
+                worker->fd_interruptor = client_fd;
                 
-                // Habilitamos al Worker Manager a empezar a atender al Worker.
-                sem_post(worker->inicializado);
+                loggear_info(logger, "Se conecta el puerto Interrupt del Worker %d (fd: %d).", worker->id, *(worker->fd_interruptor)); 
+                
+                master_register_worker(worker);
                 
                 break;
 

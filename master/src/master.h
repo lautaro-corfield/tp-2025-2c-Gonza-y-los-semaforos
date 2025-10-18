@@ -19,17 +19,39 @@
 #include "structs/worker_struct.h"
 #include "structs/qc_struct.h"
 
+#include "asistants/qc_aging.h"
+typedef enum {
+    PLANIFICADOR_FIFO,
+    PLANIFICADOR_PRIORIDADES
+} planificador_t;
+
 typedef struct {
-    
+    qc_t* query_solicitante;
+    qc_t* query_victima;
+} interrupt_t;
+
+typedef struct {
+
+    planificador_t planificador;
+    int aging_time;
+
+    // LOS RECURSOS SE PIDEN EN EL SIGUIENTE ORDEN
+    // WORKERS - QUERIES - PENDING - INTERRUPTIONS
+    pthread_mutex_t mutex_lista_pendig;
+    t_list* workers_pending;
+
     pthread_mutex_t mutex_lista_workers;
     t_list* workers;
     t_list* workers_libres;
 
     pthread_mutex_t mutex_lista_queries;
-    sem_t queries_pendientes;
     t_list* queries;
     t_list* ready;
     t_list* exec;
+    t_list* exit;
+
+    pthread_mutex_t mutex_interruptions;
+    t_list* interruptions;
 
     pthread_mutex_t mutex_next_query_id;
     int next_query_id;
@@ -50,6 +72,8 @@ void wrapper_qc_destroy(void* elem);
 
 void master_destroy();
 
+void master_new_query(qc_t* qc);
+
 qc_t* next_query_fifo();
 qc_t* next_query_prioridades();
 
@@ -57,19 +81,28 @@ qc_t* next_query_prioridades();
 int master_nivel_multiprogramacion();
 int master_worker_count();
 
+int master_aging_time();
+
 // --- Gestión de Workers ---
 
+void master_worker_connected(worker_t* worker);
 void master_register_worker(worker_t* worker);
-void master_unregister_worker(worker_t* worker);
+worker_t* master_get_pending_worker(int worker_id);
+void master_worker_disconnected(worker_t* worker);
 
-// -- CAMBIOS DE ESTADOS
-void new(qc_t* qc);
+// -- "Metodos" publicos
 
-void ready(qc_t* qc);
+bool master_age_query(qc_t* qc);
+void master_new_query(qc_t* qc);
 
-qc_t* exec(worker_t* worker);
+void request_interrupt(worker_t* worker, const char* motivo);
 
-void exit(qc_t* qc);
+void master_worker_end(worker_t* worker);
+void master_worker_interrupted(worker_t* worker,int qc, char* motivo);
+
+
+
+void master_qc_disconnected(qc_t* qc);
 
 
 

@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <semaphore.h>
+#include <pthread.h>
 
 #include <commons/string.h>
 
@@ -18,6 +19,7 @@ typedef struct {
     sem_t* inicializado;
     qc_t* qc_asignado; // Query Control asignado -> NULL si no tiene asignado QC
     int32_t id; // ID del Worker 
+    pthread_mutex_t state;
 } worker_t;
 
 /**
@@ -33,5 +35,11 @@ worker_t * worker_create(int32_t id,int* fd_principal);
  * Devuelve el QC que tenia asignado para que se pueda o reasignar si es necesario.
  */
 qc_t* worker_destroy(worker_t * worker);
+
+qc_t* worker_get_query(worker_t * worker);
+
+qc_t* worker_return_query(worker_t* worker);
+
+void worker_set_query(worker_t* worker, qc_t* qc);
 
 #endif // QC_STRUCT_H_
