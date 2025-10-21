@@ -18,7 +18,7 @@ const char* query_status_to_string(query_status_t status) {
         case QUERY_PENDING: return "PENDING";
         case QUERY_EXECUTING: return "EXECUTING";
         case QUERY_PAUSED: return "PAUSED";
-        case QUERY_FINISHED: return "FINISHED";
+        //case QUERY_FINISHED: return "FINISHED";
         default: return "UNKNOWN";
     }
 }

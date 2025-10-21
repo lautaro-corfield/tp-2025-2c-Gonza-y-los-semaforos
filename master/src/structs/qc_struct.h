@@ -8,6 +8,7 @@
 #include <pthread.h>
 
 #include <commons/string.h>
+#include <utils/commons_structs.h>
 #include <semaphore.h>
 
 struct worker; 

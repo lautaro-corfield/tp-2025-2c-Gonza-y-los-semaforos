@@ -1,84 +1,89 @@
-
-#include <string.h>
-#include <pthread.h>
-
-#include <commons/config.h>
-
-#include <utils/logger.h>
-#include <utils/comunication/comunication.h>
-#include <utils/thread_args.h>
-#include <utils/protocol.h>
-#include <utils/keys.h>
-#include <utils/logger.h>
-
-#include "worker_handler.h"
+#include "main.h"
 
 int main(int argc, char* argv[]) {
-    t_logger* logger = logger_create("storage.log", "STORAGE", true, LOG_LEVEL_INFO);
+    storage_resources_t resources = {0};
 
-    if (argc != 2){
-        loggear_error(logger, "Hay un error en los parametros pasados");
-        return 1;
+    if (!inicializar(&resources, argc, argv)) {
+        liberar_recursos(&resources);
+        abort();
     }
 
-    t_config* config = config_create(argv[1]);
-
-    if (!config) {
-        loggear_error(logger, "No se pudo abrir archivo config de Storage");
-        return 1;
-    }
-
-    char* puerto_escucha = config_get_string_value(config, KEY_PUERTO_ESCUCHA);
-    //char* valor_tb = config_get_string_value(config, KEY_TAMANIO_BLOQUE);
-    //int tamanio_bloque = valor_tb ? atoi(valor_tb) : 4096; // default
+    char* puerto_escucha = config_get_string_value(resources.config, KEY_PUERTO_ESCUCHA);
 
     int server_fd = iniciar_servidor(NULL, puerto_escucha);
     if (server_fd < 0) {
-        loggear_error(logger, "No se pudo iniciar Storage en puerto %s", puerto_escucha);
-        config_destroy(config);
-        return 2;
+        loggear_error(resources.logger, "No se pudo iniciar Storage en puerto %s", puerto_escucha);
+        liberar_recursos(&resources);
+        abort();
     }
 
-    loggear_info(logger, "Storage escuchando en puerto %s", puerto_escucha);
+    resources.server_fd = server_fd;
 
-    while (1)
-    {
+    loggear_info(resources.logger, "Storage escuchando en puerto %s", puerto_escucha);
+
+    while (true){
         int* cliente_fd = malloc(sizeof(int)); 
         *cliente_fd = esperar_cliente(server_fd);
         
         if (*cliente_fd < 0) {
-            loggear_error(logger, "Fallo al aceptar cliente");
+            loggear_error(resources.logger, "Fallo al aceptar cliente");
             continue;
         }
         
         t_nuevo_cliente* cliente = esperar_handshake(*cliente_fd);
         
         if (cliente == NULL) {
-            loggear_error(logger, "Fallo al recibir paquete");
+            loggear_error(resources.logger, "Fallo al recibir paquete");
             liberar_conexion(*cliente_fd);
             free(cliente_fd);
             continue;
         }
 
         if (cliente->modulo != MODULO_WORKER) {
-            loggear_error(logger, "Cliente no es WORKER");
+            loggear_error(resources.logger, "Cliente no es WORKER");
             eliminar_nuevo_cliente(cliente);
             liberar_conexion(*cliente_fd);
             free(cliente_fd);
             continue;
         }
 
-        loggear_info(logger, "Conexion entrante de WORKER");
-        thread_args_t* args = create_thread_args(cliente_fd, cliente);
-        pthread_t thread;
-        pthread_create(&thread, NULL, worker_handler, args);
-        pthread_detach(thread);
+        loggear_info(resources.logger, "Conexion entrante de WORKER");
+        
+        worker_args_t* args = malloc(sizeof(worker_args_t));
+        args->worker_fd = cliente_fd;
+        args->cliente = cliente;
 
+        pthread_t thread;
+        pthread_create(&thread, NULL, (void* (*)(void*))worker_handler, args);
+        pthread_detach(thread);
     }
     
-    liberar_conexion(server_fd);
-    config_destroy(config);
+    liberar_recursos(&resources);
 
     return 0;
 }
 
+bool inicializar(storage_resources_t* res, int argc, char* argv[]) {
+    res->logger = logger_create("STORAGE.LOG", "STORAGE", true, LOG_LEVEL_INFO);
+    res->config = config_create(argv[1]);
+
+    if (argc != 2){
+        loggear_error(res->logger, "Hay un error en los parametros pasados");
+        return 1;
+    }
+
+    res->server_fd = -1;
+    pthread_mutex_init(&res->mutex_archivos, NULL);
+
+    if (!res->config) {
+        loggear_error(res->logger, "No se pudo abrir src/.config del storage");
+        return false;
+    }
+    return true;
+}
+
+void liberar_recursos(storage_resources_t* res) {
+    liberar_conexion(res->server_fd);
+    if (res->config) config_destroy(res->config);
+    if (res->logger) logger_destroy(res->logger);
+}

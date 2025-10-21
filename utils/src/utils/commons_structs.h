@@ -10,11 +10,12 @@
 // Estructuras compartidas entre módulos
 
 // Estado de una query
+
+//Se usa ??
 typedef enum {
     QUERY_PENDING,
     QUERY_EXECUTING,
     QUERY_PAUSED,
-    QUERY_FINISHED
 } query_status_t;
 
 // Estados robustos del worker
@@ -40,37 +41,6 @@ typedef struct {
     char* current_instruction;
     // Estado adicional si es necesario
 } query_execution_context_t;
-
-// Identifica un Worker conectado al Master (versión robusta)
-// typedef struct {
-//     int fd;
-//     char id[64];
-//     worker_state_t state;               // Estado robusto en lugar de bool busy
-//     int current_qid;                    // es el id del query control asignado ??
-//     preemption_context_t preempt_ctx;   // Contexto de preemption
-//     time_t last_activity;               // Para detectar workers inactivos
-//     pthread_mutex_t inicializado;       //mutex para manejar inicializacion - Se inicializa cuando el interrupt se conecta a master.
-// } worker_t;
-
-// Representa un Query Control conectado y su solicitud
-/*typedef struct {
-    int32_t fd;
-    uint32_t query_id;
-    char* path;
-    uint32_t prioridad;
-    query_status_t status; // Estado actual de la query
-    query_execution_context_t* execution_context; // Contexto para reanudar
-    time_t created_time;   // Para aging
-    time_t last_scheduled; // Para estadísticas
-} qc_t;*/
-
-// typedef struct {
-//     char* path;
-//     int pc;
-//     int prioridad;
-//     t_list* instrucciones;
-//     query_status_t status; // Estado actual de la query
-// } qc_t;
 
 /*
 EJEMPLO: 
@@ -106,6 +76,7 @@ typedef struct {
     int interrupter_fd;
     int storage_fd;
     const char* worker_id;
+    pthread_mutex_t mutex_interrupcion;
 } worker_resources_t;
 
 // Recursos comunes del proceso Query Control

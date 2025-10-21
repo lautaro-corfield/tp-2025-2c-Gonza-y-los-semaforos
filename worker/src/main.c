@@ -1,8 +1,8 @@
 #include <main.h>
 // --- Main ---
+
 int main(int argc, char* argv[]) {
     worker_resources_t resources = {0};
-    worker_execution_context_t context = { .query = NULL, .lines_processed = 0 };
 
     if (!inicializar(&resources, argc, argv)) {
         liberar_recursos(&resources);
@@ -16,18 +16,22 @@ int main(int argc, char* argv[]) {
 
     loggear_info(resources.base.logger, "Worker listo para recibir queries.");
 
-    bool *interrupcion = false;
-    bool *ejecutando = false;
+    bool interrupcion = false;
+    bool ejecutando = false;
 
     //Creamos un hilo especifico para escuchar interrupciones.
+    interruption_args_t* int_args = malloc(sizeof(interruption_args_t));
+    int_args->fd = resources.interrupter_fd;
+    int_args->interruption_flag = &interrupcion;
+
     pthread_t hilo_interrupter;
-    pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, (resources.interrupter_fd, &interrupcion));
+    pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, int_args);
     pthread_detach(hilo_interrupter);
 
 	while (true){
 		//Logica de eschuchar asignacion de QC
 		loggear_info(resources.base.logger, "Esperando asignacion de QC");
-		qc_resources_t* qc = recibir_query(resources.master_fd, resources.base.logger); //Se queda en espera a que le asignen un QC
+		qc_t* qc = recibir_query(resources.master_fd, resources.base.logger); //Se queda en espera a que le asignen un QC
 		
 		if (qc == NULL){
 		    loggear_info(resources.base.logger, "Error, QC es NULL");
@@ -39,42 +43,33 @@ int main(int argc, char* argv[]) {
 		do {
 			//Logica de ejecucion de QC
 			t_instruccion* instruccion = obtener_siguiente_instruccion(qc);
-			ejecutando = ejecutar_instruccion(instruccion, resources.master_fd);
+			ejecutando = ejecutar_instruccion(&resources, instruccion, resources.master_fd, qc);
 
 			//Logica de eschuchar interrupcion de QC
-			pthread_mutex_lock(&mutex_interrupcion);
+			pthread_mutex_lock(&resources.mutex_interrupcion);
 			if (interrupcion){
 				interrupcion = false;
-				pthread_mutex_unlock(&mutex_interrupcion);
+				pthread_mutex_unlock(&resources.mutex_interrupcion);
 				loggear_info(resources.base.logger, "Atendiendo interrupción");			
 				
-				finalizar_ejecucion(qc, resources.master_fd, resources.base.logger);
+				interrumpir_ejecucion(qc, resources.master_fd, resources.base.logger);
 
 				ejecutando = false; // Solo para salir del do-while
 			} else {
-				pthread_mutex_unlock(&mutex_interrupcion);
+				pthread_mutex_unlock(&resources.mutex_interrupcion);
 			}
 			
 		} while (ejecutando);
-
-
-        // Debemos mandarle algo tipado tipo FIN DE QUERY ?
-		int32_t value = 2;
-		send(conexion_principal, &value, sizeof(int32_t), MSG_DONTWAIT);
-		log_info(resources.base.logger, "QC %s finalizado", qc->path);
-		qc_destroy(qc);
 	}
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
 }
 
-// --- Implementaciones ---
-
-static qc_t* recibir_query(int socket_cliente, t_logger * logger){
+qc_t* recibir_query(int socket_cliente, t_logger* logger){
     t_package* package = recv_package(socket_cliente);
 
     if (package == NULL) {
-        return;
+        return NULL;
     }
 
     switch (package->opcode){
@@ -90,18 +85,20 @@ static qc_t* recibir_query(int socket_cliente, t_logger * logger){
     return NULL;
 }
 
-static qc_t * inicializar_qc(t_buffer data, t_logger *logger){
+qc_t * inicializar_qc(t_buffer* data, t_logger *logger){
     qc_t* qc = malloc(sizeof(qc_t));
     qc->path = buffer_read_string(data);
-    qc->prioridad = = malloc(sizeof(int));
-    buffer_read(data, &qc->prioridad, sizeof(int));
+    qc->prioridad = malloc(sizeof(int));
+    buffer_read(data, qc->prioridad, sizeof(int));
     qc->pc = 0;
 
     //Leer instrucciones de archivo
     qc->instrucciones = leer_instrucciones_de_archivo(qc->path, logger);
-}
 
-static t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
+    return qc;
+}
+ 
+t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
     t_list* instrucciones = list_create();
     FILE* archivo = fopen(path, "r");
     if (archivo == NULL) {
@@ -138,7 +135,7 @@ static t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
     return instrucciones;
 }
 
-static t_instruccion* crear_instruccion(char* operador, char** operandos, int cantidad_operandos) {
+t_instruccion* crear_instruccion(char* operador, char** operandos, int cantidad_operandos) {
     t_instruccion* inst = malloc(sizeof(t_instruccion));
     inst->operador = strdup(operador);
     inst->cantidad_operandos = cantidad_operandos;
@@ -155,8 +152,7 @@ static t_instruccion* crear_instruccion(char* operador, char** operandos, int ca
     return inst;
 }
 
-static t_instruccion* obtener_siguiente_instruccion(qc_t* qc)
-{	
+t_instruccion* obtener_siguiente_instruccion(qc_t* qc){	
 	if (qc->pc > list_size(qc->instrucciones)){
 		return NULL;
 	}
@@ -166,187 +162,128 @@ static t_instruccion* obtener_siguiente_instruccion(qc_t* qc)
 	return instruccion;
 }
 
-static bool ejecutar_instruccion(t_instruccion* instruccion, int conexion_principal){
-	if (instruccion == NULL){
-		return false;
-	}
+bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, int conexion_principal, qc_t * qc) {
+    if (instruccion == NULL){
+        return false;
+    }
 
-    //TO DO: Enviar instruccion al storage.
+    loggear_info(res->base.logger, "Ejecutando instrucción: %s", instruccion->operador);
 
-	return true;
+    //TO DO: Memoria virtual (PARA WRITE/READ)
+    if (strcmp(instruccion->operador, "CREATE") == 0 ||
+        strcmp(instruccion->operador, "TRUNCATE") == 0 ||
+        strcmp(instruccion->operador, "TAG") == 0) {
+
+        send_to_storage(res, instruccion->operador, instruccion->operandos, instruccion->cantidad_operandos);
+        return escuchar_storage(res, NULL);
+
+    } else if (strcmp(instruccion->operador, "WRITE") == 0) {
+
+        char* escritura = NULL;
+        bool result = escuchar_storage(res, &escritura); // TO-DO: Implementar lógica de memoria virtual
+        free(escritura);
+        return result;
+
+    } else if (strcmp(instruccion->operador, "READ") == 0) {
+
+        char* lectura = NULL;
+        bool result = escuchar_storage(res, &lectura); // TO-DO: Implementar lógica de memoria virtual
+        free(lectura);
+        return result;
+
+    } else if (
+        strcmp(instruccion->operador, "FLUSH") == 0 ||
+        strcmp(instruccion->operador, "COMMIT") == 0) {
+        return true;
+    } else if (strcmp(instruccion->operador, "END") == 0) {
+        finalizar_ejecucion(qc, res->master_fd, res->base.logger);
+        return false;
+    }
+
+    return false;
 }
 
-void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger logger){
-    //Cuando finaliza la ejecucion mando el pc.
+void send_to_storage(worker_resources_t* res, char* operador, char** operandos, int cantidad_operandos){
+    t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_WORKER;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
+    char* operandos_unidos = unir_operandos(operandos, cantidad_operandos);
+    buffer_add_string(buffer, operador);
+    buffer_add_string(buffer, operandos_unidos);
+    free(operandos_unidos);
+    t_package* paquete = create_package(QUERY_REQUEST, buffer);
+    send_package(res->storage_fd, paquete);
+    destroy_package(paquete);
+}
 
+bool escuchar_storage(worker_resources_t * res, char **informacion){
+    while(true){
+        t_package* paquete = recv_package(res->storage_fd);
+
+        if (paquete == NULL) {
+            loggear_info(res->base.logger, "El Storage se ha desconectado inesperadamente.");
+            break;
+        }
+
+        switch (paquete->opcode) {
+            case INSTRUCTION_EXECUTED_CORRECTLY:
+                destroy_package(paquete);
+                return true;
+
+            case ERROR_EXECUTING_INSTRUCTION:
+                loggear_warning(res->base.logger, "Error al ejecutar instrucción.");
+                destroy_package(paquete);
+                return false;
+            case WRITE_CORRECTLY:
+            case READ_CORRECTLY:
+                if (informacion != NULL) {
+                    *informacion = buffer_read_string(paquete->buffer);
+                    loggear_info(res->base.logger, "Lectura/Escritura: %s", *informacion);
+                }
+                destroy_package(paquete);
+                return true;
+
+            default:
+                loggear_warning(res->base.logger, "Petición desconocida recibida del storage.");
+                destroy_package(paquete);
+                return false;
+        }
+    }
+
+    return false;
+}
+
+void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
     buffer_add_int32(buffer, qc->pc);
 
-    t_package * paquete = create_package(HANDSHAKE, buffer);
+    t_package * paquete = create_package(WORKER_INTERRUPT, buffer);
 
-    send_package(socket, paquete);
+    send_package(socket_cliente, paquete);
 
-	log_info(logger, "Finalizando ejecucion del QC %s", qc->path);
+	loggear_info(logger, "Interrupción de ejecucion del QC %s", qc->path);
 	qc_destroy(qc);
 	return;
 }
 
+void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
+    t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_WORKER;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
 
-static void process_master_request(worker_resources_t* res, worker_execution_context_t* ctx) {
-    t_package* package = recv_package(res->master_fd);
+    t_package * paquete = create_package(QUERY_FINISHED, buffer);
 
-    if (package == NULL) {
-        // No hay datos o error (EAGAIN), normal en modo no bloqueante
-        return;
-    }
+    send_package(socket_cliente, paquete);
 
-    switch (package->opcode){
-        case QUERY_REQUEST:
-            loggear_info(res->base.logger, "Recibida nueva query.");
-            start_new_query(res, ctx, package);
-            break;
-        case WORKER_PREEMPT:
-            loggear_info(res->base.logger, "Recibida orden de desalojo (PREEMPT).");
-            handle_preemption(res, ctx);
-            break;
-        default:
-            loggear_warning(res->base.logger, "Opcode %d no reconocido.", package->opcode);
-            break;
-    }
-
-    destroy_package(package);
+	loggear_info(logger, "Finalizando ejecucion del QC %s", qc->path);
+	qc_destroy(qc);
+	return;
 }
 
-static void do_work_unit(worker_resources_t* res, worker_execution_context_t* ctx) {
-    if (ctx->query == NULL) return;
-
-    FILE* query_file = fopen(ctx->query->path, "r");
-    if (query_file == NULL) {
-        loggear_error(res->base.logger, "No se pudo abrir el archivo de query: %s", ctx->query->path);
-        ctx->query->status = QUERY_FINISHED; // Marcar como terminada para evitar reintentos
-        return;
-    }
-
-    char line[256];
-    int current_line = 0;
-    bool instruction_found = false;
-
-    // Buscar la instrucción correspondiente a la línea actual
-    while (fgets(line, sizeof(line), query_file)) {
-        if (current_line == ctx->lines_processed) {
-            instruction_found = true;
-            break;
-        }
-        current_line++;
-    }
-
-    if (instruction_found) {
-        // Procesar la instrucción
-        char instruction[64];
-        int value;
-        if (sscanf(line, "%s %d", instruction, &value) == 2) {
-            if (strcmp(instruction, "CALCULATE") == 0) {
-                loggear_info(res->base.logger, "[QID: %d] Ejecutando CALCULATE %d ms", ctx->query->query_id, value);
-                usleep(value * 1000); // usleep toma microsegundos
-            } else if (strcmp(instruction, "READ") == 0) {
-                loggear_info(res->base.logger, "[QID: %d] Ejecutando READ %d bloques", ctx->query->query_id, value);
-                // Simular I/O
-            } else if (strcmp(instruction, "WRITE") == 0) {
-                loggear_info(res->base.logger, "[QID: %d] Ejecutando WRITE %d bloques", ctx->query->query_id, value);
-                // Simular I/O
-            }
-        } else {
-            loggear_warning(res->base.logger, "[QID: %d] Instrucción mal formada en línea %d: %s", ctx->query->query_id, current_line, line);
-        }
-        ctx->lines_processed++; // Avanzar a la siguiente línea para el próximo ciclo
-    } else {
-        // Si no se encontró la instrucción, es que llegamos al final del archivo
-        loggear_info(res->base.logger, "Query %d finalizada.", ctx->query->query_id);
-        
-        t_package* result_pkg = create_package(QUERY_RESULT, NULL);
-        send_package(res->master_fd, result_pkg);
-        destroy_package(result_pkg);
-
-        free(ctx->query->path);
-        free(ctx->query);
-        ctx->query = NULL;
-        ctx->lines_processed = 0;
-    }
-
-    fclose(query_file);
-}
-
-static void handle_preemption(worker_resources_t* res, worker_execution_context_t* ctx) {
-    if (ctx->query == NULL) return;
-
-    loggear_info(res->base.logger, "Pausando query %d en línea %d.", ctx->query->query_id, ctx->lines_processed);
-    ctx->query->status = QUERY_PAUSED;
-
-    // Enviar contexto de ejecución al Master para context switch
-    t_buffer* context_buffer = buffer_create(0);
-    buffer_add(context_buffer, &ctx->query->query_id, sizeof(uint32_t));
-    int program_counter = ctx->lines_processed; // Simplificado: PC = líneas procesadas
-    buffer_add(context_buffer, &program_counter, sizeof(int));
-    buffer_add(context_buffer, &ctx->lines_processed, sizeof(int));
-    buffer_add_string(context_buffer, "PAUSED");
-
-    t_package* context_pkg = create_package(PREEMPT_CONTEXT, context_buffer);
-    send_package(res->master_fd, context_pkg);
-    destroy_package(context_pkg);
-
-    loggear_info(res->base.logger, "Enviado contexto de ejecución al Master (QID: %d, PC: %d, LP: %d)",
-                ctx->query->query_id, program_counter, ctx->lines_processed);
-
-    // Confirmar al Master que se ha pausado
-    t_package* ack_pkg = create_package(PREEMPT_ACK, NULL);
-    send_package(res->master_fd, ack_pkg);
-    destroy_package(ack_pkg);
-
-    // La query actual está en pausa, pero el contexto se mantiene.
-    // El worker ahora está listo para recibir una nueva query (de mayor prioridad).
-}
-
-static void start_new_query(worker_resources_t* res, worker_execution_context_t* ctx, t_package* pkg) {
-    // Si había una query pausada, la descartamos (simplificación)
-    if (ctx->query != NULL && ctx->query->status == QUERY_PAUSED) {
-        loggear_info(res->base.logger, "Descartando query pausada %d para empezar una nueva.", ctx->query->query_id);
-        free(ctx->query->path);
-        free(ctx->query);
-    }
-
-    // Deserializar la nueva query del paquete
-    ctx->query = malloc(sizeof(qc_t));
-    buffer_read(pkg->buffer, &ctx->query->query_id, sizeof(uint32_t));
-    ctx->query->path = buffer_read_string(pkg->buffer);
-    buffer_read(pkg->buffer, &ctx->query->prioridad, sizeof(uint32_t));
-
-    // Leer contexto de ejecución para context switch
-    int program_counter, lines_processed;
-    buffer_read(pkg->buffer, &program_counter, sizeof(int));
-    buffer_read(pkg->buffer, &lines_processed, sizeof(int));
-    char* current_instruction = buffer_read_string(pkg->buffer);
-
-    ctx->query->status = QUERY_EXECUTING;
-    ctx->lines_processed = lines_processed; // Reanudar desde donde se quedó
-
-    loggear_info(res->base.logger, "Iniciando ejecución de query %d (Prioridad: %d, Path: '%s', PC: %d, LP: %d, Instr: %s).",
-                 ctx->query->query_id, ctx->query->prioridad, ctx->query->path,
-                 program_counter, ctx->lines_processed, current_instruction);
-
-    free(current_instruction);
-}
-
-
-static bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
-
-    // Generar nombre de archivo de log con timestamp
-    char log_filename[64];
-    time_t now = time(NULL);
-    strftime(log_filename, sizeof(log_filename), "worker_log_%Y%m%d_%H%M%S.log", localtime(&now));
-
-    res->base.logger = logger_create(log_filename, "WORKER", true, LOG_LEVEL_INFO);
+bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
+    res->base.logger = logger_create("WORKER.log", "WORKER", true, LOG_LEVEL_INFO);
     res->base.config = config_create(argv[1]);
 
     if (argc != 3) {
@@ -357,6 +294,7 @@ static bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
     res->master_fd = -1;
     res->storage_fd = -1;
     res->worker_id = argv[2];
+    pthread_mutex_init(&res->mutex_interrupcion, NULL);
 
     if (!res->base.config) {
         loggear_error(res->base.logger, "No se pudo abrir src/.config del Worker");
@@ -365,7 +303,7 @@ static bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
     return true;
 }
 
-static bool conectar_a_master(worker_resources_t* res) {
+bool conectar_a_master(worker_resources_t* res) {
     char* ip_master = config_get_string_value(res->base.config, KEY_IP_MASTER);
     char* puerto_master = config_get_string_value(res->base.config, KEY_PUERTO_MASTER);
 
@@ -383,7 +321,7 @@ static bool conectar_a_master(worker_resources_t* res) {
     return true;
 }
 
-static bool conectar_interrupter_master(worker_resources_t* res){
+bool conectar_interrupter_master(worker_resources_t* res){
     char* ip_master = config_get_string_value(res->base.config, KEY_IP_MASTER);
     char* puerto_master = config_get_string_value(res->base.config, KEY_PUERTO_MASTER);
 
@@ -400,7 +338,7 @@ static bool conectar_interrupter_master(worker_resources_t* res){
     return true;
 }
 
-static bool conectar_a_storage(worker_resources_t* res) {
+bool conectar_a_storage(worker_resources_t* res) {
     char* ip_storage = config_get_string_value(res->base.config, KEY_IP_STORAGE);
     char* puerto_storage = config_get_string_value(res->base.config, KEY_PUERTO_STORAGE);
 
@@ -410,21 +348,20 @@ static bool conectar_a_storage(worker_resources_t* res) {
         return false;
     }
 
-    // Handshake con Storage - solo identificación como Worker
-    // autentificarse(res->storage_fd, MODULO_WORKER);
+    realizar_handshake_storage(res->storage_fd, res->base.logger);
 
     loggear_info(res->base.logger, "## Conexión a Storage exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
     return true;
 }
 
-static bool conectar_a_servidores(worker_resources_t* res) {
+bool conectar_a_servidores(worker_resources_t* res) {
     if (!conectar_a_master(res)) return false;
     if (!conectar_interrupter_master(res)) return false;
-    // if (!conectar_a_storage(res)) return false; // Deshabilitado para pruebas sin storage
+    if (!conectar_a_storage(res)) return false;
     return true;
 }
 
-static void realizar_handshake_worker(int socket, const char* worker_id, t_logger* logger) {
+void realizar_handshake_worker(int socket, const char* worker_id, t_logger* logger) {
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
@@ -437,18 +374,56 @@ static void realizar_handshake_worker(int socket, const char* worker_id, t_logge
     loggear_info(logger, "Handshake enviado al Master con Worker ID: %s", worker_id);
 }
 
-void set_interruption(int fd_interrupt, bool *interruption){
+void realizar_handshake_storage(int socket, t_logger* logger) {
+    t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_WORKER;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
+
+    t_package* paquete = create_package(HANDSHAKE, buffer);
+    send_package(socket, paquete);
+    destroy_package(paquete);
+
+    loggear_info(logger, "Handshake enviado al Storage");
+}
+
+void set_interruption(void* args){
+    interruption_args_t* int_args = (interruption_args_t*) args;
+    int fd_interrupt = int_args->fd;
+    bool* interruption = int_args->interruption_flag;
+    free(int_args);
     // Si hay interrupcion deberia dejar de escuchar ?
     while(true){
         t_package* result = recv_package(fd_interrupt);
-        if (result == 1){
+        if (result != NULL){ // Asumimos que cualquier paquete es una interrupción
             *interruption = true;
+            destroy_package(result);
         }
     }
 }
 
+char* unir_operandos(char** operandos, int cantidad) {
+    if (cantidad == 0) return NULL;
 
-static void liberar_recursos(worker_resources_t* res) {
+    size_t total_len = 0;
+    for (int i = 0; i < cantidad; i++) {
+        total_len += strlen(operandos[i]) + 1;
+    }
+
+    // Reservar memoria
+    char* resultado = malloc(total_len);
+    if (!resultado) return NULL;
+
+    resultado[0] = '\0';
+
+    for (int i = 0; i < cantidad; i++) {
+        strcat(resultado, operandos[i]);
+        if (i < cantidad - 1) strcat(resultado, " ");
+    }
+
+    return resultado;
+}
+
+void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->master_fd);
     liberar_conexion(res->storage_fd);
     if (res->base.config) config_destroy(res->base.config);

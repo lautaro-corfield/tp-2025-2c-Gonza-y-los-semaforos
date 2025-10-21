@@ -17,7 +17,13 @@
         "stdio.h": "c",
         "string.h": "c",
         "keys.h": "c",
-        "protocol.h": "c"
+        "protocol.h": "c",
+        "worker_handler.h": "c",
+        "unistd.h": "c",
+        "time.h": "c",
+        "storage.h": "c",
+        "config.h": "c",
+        "main.h": "c"
     },
     "C_Cpp.errorSquiggles": "disabled"
 }
