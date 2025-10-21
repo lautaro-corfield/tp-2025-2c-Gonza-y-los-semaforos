@@ -1,5 +1,6 @@
 
 #include "worker_struct.h"
+#include <unistd.h>
 
 worker_t * worker_create(int32_t id, int* fd_principal){
     worker_t * new_worker = malloc (sizeof(worker_t));
@@ -7,8 +8,7 @@ worker_t * worker_create(int32_t id, int* fd_principal){
     new_worker->fd_interruptor = NULL;
     new_worker->qc_asignado = NULL;
     new_worker->id = id;
-    new_worker->interrupt_pending = false;
-    pthread_mutex_init(&new_worker->interrupt_mutex, NULL);
+    
     pthread_mutex_init(&new_worker->state, NULL);
 
 
@@ -28,7 +28,6 @@ qc_t* worker_destroy(worker_t * worker){
         free(worker->fd_interruptor);
     }
 
-    pthread_mutex_destroy(&worker->interrupt_mutex);
     pthread_mutex_destroy(&worker->state);
 
     sem_close(worker->inicializado);
@@ -46,7 +45,6 @@ qc_t* worker_get_query(worker_t* worker){
     pthread_mutex_unlock(&worker->state);
     return qc;
 }
-
 
 qc_t* worker_return_query(worker_t* worker){
     pthread_mutex_lock(&worker->state);

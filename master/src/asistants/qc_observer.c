@@ -1,7 +1,5 @@
 
 #include "qc_observer.h"
-#include "master_handle_qc_disconnect.h"
-
 
 void * qc_observer(void * args){
     qc_t* qc = (qc_t*) args;

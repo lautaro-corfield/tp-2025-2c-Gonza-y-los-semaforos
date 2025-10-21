@@ -18,14 +18,15 @@ void* aging(void* arg) {
 
     while (true)
     {
-        sleep(aging_ms);
+        usleep(aging_ms * 1000);
 
-        pthread_mutex_lock(&qc->age_flag);
+        pthread_mutex_lock(&qc->aging_mutex);
         if (qc->age_flag){
-            pthread_mutex_unlock(&qc->age_flag);
+            qc->age_flag = false;
+            pthread_mutex_unlock(&qc->aging_mutex);
             return NULL;
         } 
-        pthread_mutex_unlock(&qc->age_flag);
+        pthread_mutex_unlock(&qc->aging_mutex);
 
         bool reemplazo = master_age_query(qc);
 

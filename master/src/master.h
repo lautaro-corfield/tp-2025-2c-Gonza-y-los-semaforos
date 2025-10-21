@@ -37,7 +37,7 @@ typedef struct {
 
     // LOS RECURSOS SE PIDEN EN EL SIGUIENTE ORDEN
     // WORKERS - QUERIES - PENDING - INTERRUPTIONS
-    pthread_mutex_t mutex_lista_pendig;
+    pthread_mutex_t mutex_lista_pending;
     t_list* workers_pending;
 
     pthread_mutex_t mutex_lista_workers;
@@ -63,9 +63,10 @@ typedef struct {
 
 extern master_t* master;
 
+
 // --- Gestión de Estructuras del Master ---
 
-master_t* master_create(char * tipo_planificador);
+master_t* master_create(char * tipo_planificador, int aging_time);
 
 void wrapper_master_destroy(void* elem);
 void wrapper_qc_destroy(void* elem);
@@ -95,6 +96,7 @@ void master_worker_disconnected(worker_t* worker);
 bool master_age_query(qc_t* qc);
 void master_new_query(qc_t* qc);
 
+qc_t* master_obtener_victima(qc_t* nueva);
 void request_interrupt(worker_t* worker, const char* motivo);
 
 void master_worker_end(worker_t* worker);
@@ -104,6 +106,12 @@ void master_worker_interrupted(worker_t* worker,int qc, char* motivo);
 
 void master_qc_disconnected(qc_t* qc);
 
+
+
+// -- "Metodos" Interrupted
+interrupt_t* create_interrupt(qc_t* qc_victima, qc_t* qc_solicitante);
+void master_create_interrupt(qc_t* qc_victima, qc_t* qc_solicitante);
+interrupt_t* master_get_interrupt(worker_t* worker);
 
 
 #endif

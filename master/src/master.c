@@ -8,9 +8,8 @@ extern t_logger* logger; // Logger global, definido en main.c
 // --- Forward Declarations de helpers internos ---
 static void remove_qc_from_list(t_list* list, qc_t* qc);
 static void remove_worker_from_list(t_list* list, worker_t* worker);
-static worker_t* master_take_free_worker(void);
-static void master_dispatch_query(qc_t* qc, worker_t* worker);
-static qc_t* master_find_preemption_target(qc_t* nueva, worker_t** worker_out);
+static void master_enviar_query(qc_t* qc, worker_t* worker);
+static worker_t* master_obtener_worker_libre(void);
 
 // --- Gestión de Estructuras del Master ---
 
@@ -18,7 +17,7 @@ master_t* master_create(char * tipo_planificador, int aging_time) {
     master = malloc(sizeof(master_t));
     master->aging_time = aging_time;
 
-    pthread_mutex_init(&master->mutex_lista_pendig, NULL);
+    pthread_mutex_init(&master->mutex_lista_pending, NULL);
     master->workers_pending = list_create();
 
     pthread_mutex_init(&master->mutex_lista_workers, NULL);
@@ -31,7 +30,7 @@ master_t* master_create(char * tipo_planificador, int aging_time) {
     master->exec = list_create();
     master->exit = list_create();
     
-    pthread_mutex_init(&master->mutex_lista_interruptions, NULL);
+    pthread_mutex_init(&master->mutex_interruptions, NULL);
     master->interruptions = list_create();
 
     pthread_mutex_init(&master->mutex_next_query_id, NULL);
@@ -52,7 +51,8 @@ master_t* master_create(char * tipo_planificador, int aging_time) {
 }
 
 void wrapper_master_destroy(void* elem) {
-    worker_destroy((worker_t*) elem);
+    qc_t * qc = worker_destroy((worker_t*) elem);
+    qc_destroy(qc);
 }
 
 void wrapper_qc_destroy(void* elem) {
@@ -64,18 +64,15 @@ void master_destroy() {
     list_destroy_and_destroy_elements(master->workers, wrapper_master_destroy);
     list_destroy(master->workers_libres);
 
+    
     pthread_mutex_destroy(&master->mutex_lista_queries);
-
     list_destroy_and_destroy_elements(master->queries, wrapper_qc_destroy);
     list_destroy(master->ready);
     list_destroy(master->exec);
     list_destroy(master->exit);
 
-    
-    list_destroy(master->interruptions);
-
-    pthread_mutex_destroy(&master->mutex_cola_new);
-    queue_destroy(master->new);
+    pthread_mutex_destroy(&master->mutex_lista_pending);
+    list_destroy_and_destroy_elements(master->interruptions,free);
 
     pthread_mutex_destroy(&master->mutex_next_query_id);
 
@@ -129,10 +126,10 @@ int master_aging_time(){
 
 // --- Gestión de Workers ---
 
-void master_worker_connected(worker){
-    pthread_mutex_lock(&master->mutex_lista_pendig);
+void master_worker_connected(worker_t* worker){
+    pthread_mutex_lock(&master->mutex_lista_pending);
     list_add(master->workers_pending, worker);
-    pthread_mutex_unlock(&master->mutex_lista_pendig);
+    pthread_mutex_unlock(&master->mutex_lista_pending);
 }
 
 worker_t* master_get_pending_worker(int worker_id) {
@@ -154,9 +151,9 @@ worker_t* master_get_pending_worker(int worker_id) {
 void master_register_worker(worker_t* worker) {
     if (worker == NULL) return;
     
-    pthread_mutex_lock(&master->mutex_lista_pendig);
+    pthread_mutex_lock(&master->mutex_lista_pending);
     remove_worker_from_list(master->workers_pending, worker);
-    pthread_mutex_unlock(&master->mutex_lista_pendig);
+    pthread_mutex_unlock(&master->mutex_lista_pending);
     
     pthread_mutex_lock(&master->mutex_lista_workers);
     list_add(master->workers, worker);
@@ -173,7 +170,7 @@ void master_register_worker(worker_t* worker) {
 
     pthread_mutex_unlock(&master->mutex_lista_workers);
 
-    sem_post(&worker->inicializado); //Señal para que el worker manager empiece a operar
+    sem_post(worker->inicializado); //Señal para que el worker manager empiece a operar
 
     master_enviar_query(query, worker);
 
@@ -216,9 +213,10 @@ void master_worker_disconnected(worker_t* worker){
 // -- "Metodos" publicos
 
 bool master_age_query(qc_t* qc){
-    if (qc == NULL) return;
+    if (qc == NULL) return true;
 
-    qc_age(qc);
+    int prioridad_anterior = qc_age(qc);
+    loggear_info(logger,"##%d Cambio de prioridad: %d - %d",qc->id,prioridad_anterior,qc_get_prioridad(qc));
 
     qc_t* victima = master_obtener_victima(qc);
     
@@ -272,7 +270,7 @@ void master_new_query(qc_t* qc) {
         if (victima != NULL && victima->worker_asignado != NULL) {
             request_interrupt(victima->worker_asignado, "PRIORIDAD");
         } else {
-            ptrhead_t thread;
+            pthread_t thread;
             pthread_create(&thread,NULL,aging,qc);
             pthread_detach(thread);
         }
@@ -307,9 +305,9 @@ qc_t* master_obtener_victima(qc_t* nueva) {
     }
 
     remove_qc_from_list(master->exec, victima);
-    //TODO : Crear interruption
-    list_add(master->interruptions, victima);
     qc_set_estado(victima, INTERRUPTED);
+
+    master_create_interrupt(victima, nueva);
 
     pthread_mutex_unlock(&master->mutex_lista_queries);
     pthread_mutex_unlock(&master->mutex_lista_workers);
@@ -352,7 +350,7 @@ void master_worker_end(worker_t* worker){
     pthread_mutex_unlock(&master->mutex_lista_queries);
 
     t_package* paquete = create_package(END_QUERY, NULL);
-    int sent = send_package(*(qc_terminada->fd), paquete);
+    send_package(*(qc_terminada->fd), paquete);
     destroy_package(paquete);
 
     loggear_info(logger,"## Se terminó la Query %d en el Worker %d",qc_terminada->id,worker->id);
@@ -364,7 +362,7 @@ void master_worker_end(worker_t* worker){
         buffer_add_string(buffer, nueva->nombre_archivo);
         
         t_package* paquete_exec = create_package(QUERY_REQUEST, buffer);
-        int sent = send_package(*(nueva->fd), paquete_exec);
+        send_package(*(nueva->fd), paquete_exec);
         destroy_package(paquete_exec);
     
         loggear_info(logger,"## Se envía la Query %d (%d) al Worker %d",nueva->id,nueva->prioridad,worker->id);
@@ -372,26 +370,11 @@ void master_worker_end(worker_t* worker){
 
 }
 
-interrupt_t* master_get_interrupt(worker_t* worker){
-
-    void* by_worker(void* interruption){
-        interrupt_t* interruption = (interrupt_t*) interruption;
-        return interruption->query_victima->worker_asignado == worker;
-    }
-
-    pthread_mutex_lock(&master->mutex_lista_interruptions);
-
-    interrupt_t* interruption = list_remove_by_condition(master->interruptions,by_worker);
-
-    pthread_mutex_unlock(&master->mutex_lista_interruptions);
-    return interruption;
-}
-
 void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
     if (worker == NULL) return;
 
-    pthread_mutex_lock(master->mutex_lista_workers);
-    pthread_mutex_lock(master->mutex_lista_queries);
+    pthread_mutex_lock(&master->mutex_lista_workers);
+    pthread_mutex_lock(&master->mutex_lista_queries);
 
     interrupt_t* interrupt = master_get_interrupt(worker);
     qc_t* qc_desalojada = interrupt->query_victima;
@@ -423,10 +406,10 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
         list_add(master->workers_libres, worker);
     }
     
-    pthread_mutex_unlock(master->mutex_lista_workers);
-    pthread_mutex_unlock(master->mutex_lista_queries);
+    pthread_mutex_unlock(&master->mutex_lista_workers);
+    pthread_mutex_unlock(&master->mutex_lista_queries);
 
-    loggear_info(logger;"## Se desaloja la Query %d (%d) del Worker %d - Motivo: %s",qc_desalojada->id,qc_desalojada->prioridad,worker->id,motivo);
+    loggear_info(logger,"## Se desaloja la Query %d (%d) del Worker %d - Motivo: %s",qc_desalojada->id,qc_desalojada->prioridad,worker->id,motivo);
     
     if (strcmp(motivo, "PRIORIDAD") == 0){
         t_buffer* buffer = buffer_create(0);
@@ -438,6 +421,36 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
         destroy_package(paquete);
     }
 
+}
+
+// -- "Metodos" Interrupted
+interrupt_t* create_interrupt(qc_t* qc_victima, qc_t* qc_solicitante){
+    interrupt_t* interrupt = malloc(sizeof(interrupt_t));
+    interrupt->query_victima = qc_victima;
+    interrupt->query_solicitante = qc_solicitante;
+    return interrupt;
+}
+
+void master_create_interrupt(qc_t* qc_victima, qc_t* qc_solicitante){
+    interrupt_t* interrupt = create_interrupt(qc_victima, qc_solicitante);
+    pthread_mutex_lock(&master->mutex_interruptions);
+    list_add(master->interruptions, interrupt);
+    pthread_mutex_unlock(&master->mutex_interruptions);
+}
+
+interrupt_t* master_get_interrupt(worker_t* worker){
+
+    bool by_worker(void* element){
+        interrupt_t* candidate = (interrupt_t*) element;
+        return candidate->query_victima->worker_asignado == worker;
+    }
+
+    pthread_mutex_lock(&master->mutex_interruptions);
+
+    interrupt_t* interruption = list_remove_by_condition(master->interruptions,by_worker);
+
+    pthread_mutex_unlock(&master->mutex_interruptions);
+    return interruption;
 }
 
 // -- "Metodos" QC
@@ -545,4 +558,3 @@ static void master_enviar_query(qc_t* qc, worker_t* worker) {
         loggear_info(logger,"## Se envía la Query %d (%d) al Worker %d",qc_id,prioridad,worker_id);
     }
 }
-

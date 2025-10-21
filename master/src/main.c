@@ -65,7 +65,7 @@ int main(int argc, char* argv[]) {
     }
 
     /* 3) Estado global del Master */
-    master = master_create(config_get_string_value(config, KEY_ALGORITMO_PLANIFICACION));
+    master = master_create(config_get_string_value(config, KEY_ALGORITMO_PLANIFICACION), config_get_int_value(config, KEY_TIEMPO_AGING));
     if (!master) {
         logger_destroy(logger);
         config_destroy(config);
@@ -111,25 +111,27 @@ int main(int argc, char* argv[]) {
         }
         
         switch (cliente->modulo){
-            case MODULO_QC:
-                
+            case MODULO_QC:{
                 //Recuperamos argumentos del QC
                 char* path_query = buffer_read_string(cliente->payload);
                 int prioridad = buffer_read_int32(cliente->payload);
-
+    
                 qc_t * qc = qc_create(client_fd, path_query, prioridad);
                 free(path_query);
-
+    
                 pthread_t thread;
                 pthread_create(&thread, NULL, atender_qc, qc);
                 pthread_detach(thread);
-
+    
                 break;
+            }
                 
-            case MODULO_WORKER:
+                
+            case MODULO_WORKER:{
+                
                 //Recuperamos argumentos del Worker
                 int worker_id = buffer_read_int32(cliente->payload);
-
+                
                 worker_t * worker = worker_create(worker_id, client_fd);
 
                 // Creamos un hilo para atender al Worker
@@ -144,8 +146,10 @@ int main(int argc, char* argv[]) {
                 destroy_package(paquete_handshake_ok);
                 
                 break;
+            }
 
-            case MODULO_WORKER_INTERRUPT:
+            case MODULO_WORKER_INTERRUPT:{
+
                 //Recuperamos argumentos del Worker
                 int worker_id = buffer_read_int32(cliente->payload);
                 
@@ -163,6 +167,7 @@ int main(int argc, char* argv[]) {
                 master_register_worker(worker);
                 
                 break;
+            }
 
             default:
             

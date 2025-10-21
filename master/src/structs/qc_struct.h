@@ -21,7 +21,7 @@ typedef enum {
     INTERRUPTED
 } estado_t;
 
-typedef struct {
+typedef struct qc {
     int* fd;
     char* nombre_archivo;
     int32_t prioridad;
@@ -32,13 +32,12 @@ typedef struct {
     estado_t estado;
     bool conectado;
 
-    
     bool age_flag;
 
     uint32_t aging_wait_ms;
     
     pthread_mutex_t estado_mutex;
-    pthread_cond_t estado_cond;
+    pthread_mutex_t aging_mutex;
 } qc_t;
 
 /**
@@ -51,7 +50,7 @@ qc_t * qc_create(int* fd_client, char* nombre_archivo, int32_t prioridad);
  */
 void qc_destroy(qc_t * qc);
 
-void qc_age(qc_t* qc);
+int qc_age(qc_t* qc);
 
 void qc_set_worker(qc_t* qc, worker_t* worker);
 
@@ -63,9 +62,9 @@ estado_t qc_get_estado(qc_t* qc);
 
 int qc_get_prioridad(qc_t* qc);
 
-void qc_set_prioridad(int prioridad);
+void qc_set_prioridad(qc_t* qc,int prioridad);
 
-void qc_set_pc(int pc);
-int qc_get_pc(int pc);
+void qc_set_pc(qc_t* qc,int pc);
+int qc_get_pc(qc_t* qc);
 
 #endif // QC_STRUCT_H_

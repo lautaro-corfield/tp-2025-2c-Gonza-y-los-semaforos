@@ -13,7 +13,7 @@
 struct qc; 
 typedef struct qc qc_t;
 
-typedef struct {
+typedef struct worker {
     int* fd_principal;
     int* fd_interruptor;
     sem_t* inicializado;
