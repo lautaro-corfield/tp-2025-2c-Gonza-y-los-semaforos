@@ -125,8 +125,7 @@ int main(int argc, char* argv[]) {
     
                 break;
             }
-                
-                
+                            
             case MODULO_WORKER:{
                 
                 //Recuperamos argumentos del Worker

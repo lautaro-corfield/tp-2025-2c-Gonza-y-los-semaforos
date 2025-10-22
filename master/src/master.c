@@ -158,6 +158,8 @@ void master_register_worker(worker_t* worker) {
     pthread_mutex_lock(&master->mutex_lista_workers);
     list_add(master->workers, worker);
 
+    sem_post(worker->inicializado); //Señal para que el worker manager empiece a operar
+
     pthread_mutex_lock(&master->mutex_lista_queries);
     qc_t* query = master->next_query();
     pthread_mutex_unlock(&master->mutex_lista_queries);
@@ -167,10 +169,7 @@ void master_register_worker(worker_t* worker) {
         pthread_mutex_unlock(&master->mutex_lista_workers);
         return;
     }
-
     pthread_mutex_unlock(&master->mutex_lista_workers);
-
-    sem_post(worker->inicializado); //Señal para que el worker manager empiece a operar
 
     master_enviar_query(query, worker);
 
@@ -318,7 +317,6 @@ qc_t* master_obtener_victima(qc_t* nueva) {
 void master_worker_end(worker_t* worker){
     if (worker == NULL) return;
 
-
     pthread_mutex_lock(&master->mutex_lista_workers);
     pthread_mutex_lock(&master->mutex_lista_queries);
 
@@ -362,7 +360,7 @@ void master_worker_end(worker_t* worker){
         buffer_add_string(buffer, nueva->nombre_archivo);
         
         t_package* paquete_exec = create_package(QUERY_REQUEST, buffer);
-        send_package(*(nueva->fd), paquete_exec);
+        send_package(*(worker->fd_principal), paquete_exec);
         destroy_package(paquete_exec);
     
         loggear_info(logger,"## Se envía la Query %d (%d) al Worker %d",nueva->id,nueva->prioridad,worker->id);
@@ -379,13 +377,18 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
     interrupt_t* interrupt = master_get_interrupt(worker);
     qc_t* qc_desalojada = interrupt->query_victima;
     qc_t* nueva = interrupt->query_solicitante;
-
+    
+    bool nueva_qc_a_ejecutar = false;
+    
     if (strcmp(motivo, "PRIORIDAD") == 0){
         qc_set_estado(qc_desalojada, READY);
         qc_set_pc(qc_desalojada, pc);
         qc_set_worker(qc_desalojada, NULL);
-
-        remove_qc_from_list(master->exec, qc_desalojada);
+        
+        pthread_t thread;
+        pthread_create(&thread,NULL,aging,qc_desalojada);
+        pthread_detach(thread);
+        
         list_add(master->ready, qc_desalojada);
 
         qc_set_estado(nueva, EXEC);
@@ -393,17 +396,32 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
         list_add(master->exec, nueva);
         
         worker_set_query(worker, nueva);
-              
+        
+        nueva_qc_a_ejecutar = true;
+
     } else if (strcmp(motivo,"DESCONEXION") == 0){
         qc_set_estado(qc_desalojada, EXIT);
         qc_set_worker(qc_desalojada, NULL);
-        remove_qc_from_list(master->exec, qc_desalojada);
+        
         remove_qc_from_list(master->queries, qc_desalojada);
         list_add(master->exit, qc_desalojada);
         
-        worker_set_query(worker, NULL);
-    
-        list_add(master->workers_libres, worker);
+        nueva = master->next_query();
+        
+        if (nueva != NULL)
+        {
+            qc_set_estado(nueva, EXEC);
+            qc_set_worker(nueva, worker);
+            list_add(master->exec, nueva);
+            
+            worker_set_query(worker, nueva);
+
+            nueva_qc_a_ejecutar = true;
+        } else {
+            worker_set_query(worker, NULL);
+            list_add(master->workers_libres, worker);
+        }
+        
     }
     
     pthread_mutex_unlock(&master->mutex_lista_workers);
@@ -411,7 +429,7 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
 
     loggear_info(logger,"## Se desaloja la Query %d (%d) del Worker %d - Motivo: %s",qc_desalojada->id,qc_desalojada->prioridad,worker->id,motivo);
     
-    if (strcmp(motivo, "PRIORIDAD") == 0){
+    if (nueva_qc_a_ejecutar){
         t_buffer* buffer = buffer_create(0);
         buffer_add_int32(buffer, nueva->pc);
         buffer_add_string(buffer, nueva->nombre_archivo);
@@ -465,7 +483,10 @@ void master_qc_disconnected(qc_t* qc) {
     if (qc_get_estado(qc) == EXEC && qc_get_worker(qc) != NULL) { //Se desconecto QC en EXEC
         worker_asignado = qc_get_worker(qc); // EL worker no se DesAsigna hasta recibir la interrupcion.
         qc_set_estado(qc, INTERRUPTED);
-        //TODO : FALTA ESTRUCTURA interrupted
+        remove_qc_from_list(master->exec, qc);
+        
+        master_create_interrupt(qc, NULL);
+        
         debe_interrumpir = true;
     } else {
         qc_set_estado(qc, EXIT);
