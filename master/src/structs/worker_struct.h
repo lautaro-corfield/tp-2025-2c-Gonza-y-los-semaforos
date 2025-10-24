@@ -16,7 +16,7 @@ typedef struct qc qc_t;
 typedef struct worker {
     int* fd_principal;
     int* fd_interruptor;
-    sem_t* inicializado;
+    sem_t inicializado;
     qc_t* qc_asignado; // Query Control asignado -> NULL si no tiene asignado QC
     int32_t id; // ID del Worker 
     pthread_mutex_t state;

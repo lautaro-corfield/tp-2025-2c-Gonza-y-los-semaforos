@@ -6,7 +6,7 @@
       "type": "cppdbg",
       "request": "launch",
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
-      "args": ["/home/utnso/tp-2025-2c-Gonza-y-los-semaforos/master/src/.config"],
+      "args": ["/home/lautaro/Documentos/PERSONAL/SO/tp-2025-2c-Gonza-y-los-semaforos/master/src/.config"],
       "stopAtEntry": false,
       "cwd": "${workspaceFolder}",
       "environment": [],

@@ -12,7 +12,7 @@ worker_t * worker_create(int32_t id, int* fd_principal){
     pthread_mutex_init(&new_worker->state, NULL);
 
 
-    sem_init(new_worker->inicializado, 0, 0);
+    sem_init(&new_worker->inicializado, 0, 0);
 
     return new_worker;
 }
@@ -30,7 +30,7 @@ qc_t* worker_destroy(worker_t * worker){
 
     pthread_mutex_destroy(&worker->state);
 
-    sem_close(worker->inicializado);
+    sem_close(&worker->inicializado);
 
     qc_t* qc = worker->qc_asignado;
     free(worker);

@@ -95,6 +95,7 @@ int main(int argc, char* argv[]) {
         }
 
         t_nuevo_cliente* cliente = esperar_handshake(*client_fd);
+        
 
         if (cliente == NULL) {
             loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
@@ -108,6 +109,8 @@ int main(int argc, char* argv[]) {
             liberar_conexion(*client_fd);
             free(client_fd);
             continue;
+        }else{
+            loggear_warning(logger, "Cliente conectado, modulo %d", cliente->modulo);
         }
         
         switch (cliente->modulo){
@@ -127,10 +130,9 @@ int main(int argc, char* argv[]) {
             }
                             
             case MODULO_WORKER:{
-                
                 //Recuperamos argumentos del Worker
                 int worker_id = buffer_read_int32(cliente->payload);
-                
+                loggear_warning(logger, "Se conecto el worker %d ", worker_id);
                 worker_t * worker = worker_create(worker_id, client_fd);
 
                 // Creamos un hilo para atender al Worker

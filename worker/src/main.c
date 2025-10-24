@@ -16,13 +16,16 @@ int main(int argc, char* argv[]) {
 
     loggear_info(resources.base.logger, "Worker listo para recibir queries.");
 
-    bool interrupcion = false;
-    bool ejecutando = false;
+    bool ejecutando = true;
 
     //Creamos un hilo especifico para escuchar interrupciones.
+    bool interrupcion_flag = false;
+    char* motivo_interrupcion = NULL;
+
     interruption_args_t* int_args = malloc(sizeof(interruption_args_t));
     int_args->fd = resources.interrupter_fd;
-    int_args->interruption_flag = &interrupcion;
+    int_args->interruption_flag = &interrupcion_flag;
+    int_args->motivo = &motivo_interrupcion;
 
     pthread_t hilo_interrupter;
     pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, int_args);
@@ -35,24 +38,28 @@ int main(int argc, char* argv[]) {
 		
 		if (qc == NULL){
 		    loggear_info(resources.base.logger, "Error, QC es NULL");
-			break;
 		}
-		
-		loggear_info(resources.base.logger, "QC %s asignado", qc->path);
-		
+				
 		do {
+            if (qc == NULL) {
+                loggear_info(resources.base.logger, "Worker sin asignacion, pid %d", resources.worker_id);
+                sleep(2);
+                continue;
+            }
+            loggear_info(resources.base.logger, "QC %s asignado", qc->path);
+
 			//Logica de ejecucion de QC
 			t_instruccion* instruccion = obtener_siguiente_instruccion(qc);
 			ejecutando = ejecutar_instruccion(&resources, instruccion, resources.master_fd, qc);
 
 			//Logica de eschuchar interrupcion de QC
 			pthread_mutex_lock(&resources.mutex_interrupcion);
-			if (interrupcion){
-				interrupcion = false;
+			if (interrupcion_flag){
+				interrupcion_flag = false;
 				pthread_mutex_unlock(&resources.mutex_interrupcion);
 				loggear_info(resources.base.logger, "Atendiendo interrupción");			
 				
-				interrumpir_ejecucion(qc, resources.master_fd, resources.base.logger);
+				interrumpir_ejecucion(qc, resources.master_fd, resources.base.logger, motivo_interrupcion);
 
 				ejecutando = false; // Solo para salir del do-while
 			} else {
@@ -61,6 +68,7 @@ int main(int argc, char* argv[]) {
 			
 		} while (ejecutando);
 	}
+    free(motivo_interrupcion);
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
 }
@@ -69,6 +77,7 @@ qc_t* recibir_query(int socket_cliente, t_logger* logger){
     t_package* package = recv_package(socket_cliente);
 
     if (package == NULL) {
+        loggear_info(logger, "Package is null.");
         return NULL;
     }
 
@@ -77,7 +86,6 @@ qc_t* recibir_query(int socket_cliente, t_logger* logger){
             loggear_info(logger, "Recibida nueva query.");
             qc_t* qc = inicializar_qc(package->buffer, logger);
             return qc;  
-            break;
         default:
             break;
     }
@@ -92,7 +100,6 @@ qc_t * inicializar_qc(t_buffer* data, t_logger *logger){
     buffer_read(data, qc->prioridad, sizeof(int));
     qc->pc = 0;
 
-    //Leer instrucciones de archivo
     qc->instrucciones = leer_instrucciones_de_archivo(qc->path, logger);
 
     return qc;
@@ -102,32 +109,42 @@ t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
     t_list* instrucciones = list_create();
     FILE* archivo = fopen(path, "r");
     if (archivo == NULL) {
-        loggear_info(logger, "Error ar intentar leer instrucciones desde archivo.");
+        loggear_info(logger, "Error al intentar leer instrucciones desde archivo.");
         return instrucciones;
     }
 
     char linea[256];
     while (fgets(linea, sizeof(linea), archivo) != NULL) {
         linea[strcspn(linea, "\n")] = 0;
-        // Ignorar líneas vacías
         if (strlen(linea) == 0) continue;
 
-        char* tokens[16];  // max 16 tokens por línea
-        int token_count = 0;
+        char linea_copia[256];
+        strcpy(linea_copia, linea);
 
-        char* token = strtok(linea, " ");
-        while (token && token_count < 16) {
-            tokens[token_count++] = token;
+        char* operador = strtok(linea, " ");
+        if (operador == NULL) continue;
+
+        char* resto = linea_copia + strlen(operador);
+        while (*resto == ' ') resto++;
+        char* operandos = strdup(resto);
+
+        // Crear lista de operandos
+        t_list* lista_operandos = list_create();
+        char* token = strtok(resto, " ");
+        while (token != NULL) {
+            list_add(lista_operandos, strdup(token));
             token = strtok(NULL, " ");
         }
 
-        if (token_count == 0) continue;
+        int cantidad_operandos = list_size(lista_operandos);
 
-        char* operador = tokens[0];
-        char** operandos = &tokens[1];
-        int cantidad_operandos = token_count - 1;
+        // Crear instrucción
+        t_instruccion* inst = malloc(sizeof(t_instruccion));
+        inst->operador = strdup(operador);
+        inst->cantidad_operandos = cantidad_operandos;
+        inst->lista_operandos = lista_operandos;
+        inst->operandos = operandos;
 
-        t_instruccion* inst = crear_instruccion(operador, operandos, cantidad_operandos);
         list_add(instrucciones, inst);
     }
 
@@ -135,25 +152,8 @@ t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
     return instrucciones;
 }
 
-t_instruccion* crear_instruccion(char* operador, char** operandos, int cantidad_operandos) {
-    t_instruccion* inst = malloc(sizeof(t_instruccion));
-    inst->operador = strdup(operador);
-    inst->cantidad_operandos = cantidad_operandos;
-
-    if (cantidad_operandos > 0) {
-        inst->operandos = malloc(sizeof(char*) * cantidad_operandos);
-        for (int i = 0; i < cantidad_operandos; i++) {
-            inst->operandos[i] = strdup(operandos[i]);
-        }
-    } else {
-        inst->operandos = NULL;
-    }
-
-    return inst;
-}
-
 t_instruccion* obtener_siguiente_instruccion(qc_t* qc){	
-	if (qc->pc > list_size(qc->instrucciones)){
+	if (qc->pc >= list_size(qc->instrucciones)){
 		return NULL;
 	}
 	
@@ -174,7 +174,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
         strcmp(instruccion->operador, "TRUNCATE") == 0 ||
         strcmp(instruccion->operador, "TAG") == 0) {
 
-        send_to_storage(res, instruccion->operador, instruccion->operandos, instruccion->cantidad_operandos);
+        send_to_storage(res, instruccion);
         return escuchar_storage(res, NULL);
 
     } else if (strcmp(instruccion->operador, "WRITE") == 0) {
@@ -195,7 +195,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
         strcmp(instruccion->operador, "FLUSH") == 0 ||
         strcmp(instruccion->operador, "COMMIT") == 0) {
         return true;
-    } else if (strcmp(instruccion->operador, "END") == 0) {
+    } else if (strcmp(instruccion->operador, "END") == 0 || instruccion->operador == NULL) {
         finalizar_ejecucion(qc, res->master_fd, res->base.logger);
         return false;
     }
@@ -203,20 +203,18 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
     return false;
 }
 
-void send_to_storage(worker_resources_t* res, char* operador, char** operandos, int cantidad_operandos){
+void send_to_storage(worker_resources_t* res, t_instruccion* instruccion){
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
-    char* operandos_unidos = unir_operandos(operandos, cantidad_operandos);
-    buffer_add_string(buffer, operador);
-    buffer_add_string(buffer, operandos_unidos);
-    free(operandos_unidos);
+    buffer_add_string(buffer, instruccion->operador);
+    buffer_add_string(buffer, instruccion->operandos);
     t_package* paquete = create_package(QUERY_REQUEST, buffer);
     send_package(res->storage_fd, paquete);
     destroy_package(paquete);
 }
 
-bool escuchar_storage(worker_resources_t * res, char **informacion){
+bool escuchar_storage(worker_resources_t * res, char * informacion){
     while(true){
         t_package* paquete = recv_package(res->storage_fd);
 
@@ -253,11 +251,12 @@ bool escuchar_storage(worker_resources_t * res, char **informacion){
     return false;
 }
 
-void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
+void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, const char* motivo_interrupcion){
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
     buffer_add_int32(buffer, qc->pc);
+    buffer_add_string(buffer, motivo_interrupcion ? motivo_interrupcion : "");
 
     t_package * paquete = create_package(WORKER_INTERRUPT, buffer);
 
@@ -293,7 +292,7 @@ bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
 
     res->master_fd = -1;
     res->storage_fd = -1;
-    res->worker_id = argv[2];
+    res->worker_id = atoi(argv[2]);
     pthread_mutex_init(&res->mutex_interrupcion, NULL);
 
     if (!res->base.config) {
@@ -331,7 +330,7 @@ bool conectar_interrupter_master(worker_resources_t* res){
         return false;
     }
 
-    realizar_handshake_worker(res->interrupter_fd, res->worker_id, res->base.logger);
+    realizar_handshake_interrupt(res->interrupter_fd, res->worker_id, res->base.logger);
 
     loggear_info(res->base.logger, "## Conexión Interrupter a Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
@@ -361,18 +360,32 @@ bool conectar_a_servidores(worker_resources_t* res) {
     return true;
 }
 
-void realizar_handshake_worker(int socket, const char* worker_id, t_logger* logger) {
+void realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger) {
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
-    buffer_add_string(buffer, worker_id);
+    buffer_add_int32(buffer, worker_id);
 
     t_package* paquete = create_package(HANDSHAKE, buffer);
     send_package(socket, paquete);
     destroy_package(paquete);
 
-    loggear_info(logger, "Handshake enviado al Master con Worker ID: %s", worker_id);
+    loggear_info(logger, "Handshake enviado al Master con Worker ID: %d", worker_id);
 }
+
+void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logger) {
+    t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_WORKER_INTERRUPT;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
+    buffer_add_int32(buffer, worker_id);
+
+    t_package* paquete = create_package(HANDSHAKE, buffer);
+    send_package(socket, paquete);
+    destroy_package(paquete);
+
+    loggear_info(logger, "Handshake enviado al Master con Worker ID: %d", worker_id);
+}
+
 
 void realizar_handshake_storage(int socket, t_logger* logger) {
     t_buffer* buffer = buffer_create(0);
@@ -386,41 +399,33 @@ void realizar_handshake_storage(int socket, t_logger* logger) {
     loggear_info(logger, "Handshake enviado al Storage");
 }
 
-void set_interruption(void* args){
+void set_interruption(void* args) {
     interruption_args_t* int_args = (interruption_args_t*) args;
     int fd_interrupt = int_args->fd;
     bool* interruption = int_args->interruption_flag;
+    char* motivo = int_args->motivo;
+
     free(int_args);
-    // Si hay interrupcion deberia dejar de escuchar ?
-    while(true){
+
+    while (true) {
         t_package* result = recv_package(fd_interrupt);
-        if (result != NULL){ // Asumimos que cualquier paquete es una interrupción
+        if (result != NULL) { 
+            free(*motivo);
+            *motivo = buffer_read_string(result->buffer);
             *interruption = true;
             destroy_package(result);
         }
     }
 }
 
-char* unir_operandos(char** operandos, int cantidad) {
-    if (cantidad == 0) return NULL;
+void qc_destroy(qc_t * qc){
+    if (qc == NULL) return;
+    free(qc->prioridad);
+    free(qc->pc);
+    free(qc->instrucciones);
+    if (qc->path != NULL) free(qc->path);
 
-    size_t total_len = 0;
-    for (int i = 0; i < cantidad; i++) {
-        total_len += strlen(operandos[i]) + 1;
-    }
-
-    // Reservar memoria
-    char* resultado = malloc(total_len);
-    if (!resultado) return NULL;
-
-    resultado[0] = '\0';
-
-    for (int i = 0; i < cantidad; i++) {
-        strcat(resultado, operandos[i]);
-        if (i < cantidad - 1) strcat(resultado, " ");
-    }
-
-    return resultado;
+    free(qc);
 }
 
 void liberar_recursos(worker_resources_t* res) {

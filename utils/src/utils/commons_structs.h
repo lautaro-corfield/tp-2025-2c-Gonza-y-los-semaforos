@@ -59,7 +59,8 @@ Operador: WRITE
 */
 typedef struct {
     char* operador;
-    char** operandos;
+    char* operandos;
+    t_list* lista_operandos;
     int cantidad_operandos;
 } t_instruccion;
 
@@ -75,7 +76,7 @@ typedef struct {
     int master_fd;
     int interrupter_fd;
     int storage_fd;
-    const char* worker_id;
+    int32_t worker_id;
     pthread_mutex_t mutex_interrupcion;
 } worker_resources_t;
 

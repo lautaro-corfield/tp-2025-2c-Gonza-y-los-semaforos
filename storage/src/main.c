@@ -64,12 +64,17 @@ int main(int argc, char* argv[]) {
 }
 
 bool inicializar(storage_resources_t* res, int argc, char* argv[]) {
-    res->logger = logger_create("STORAGE.LOG", "STORAGE", true, LOG_LEVEL_INFO);
+    res->logger = logger_create("storage.log", "STORAGE", true, LOG_LEVEL_INFO);
     res->config = config_create(argv[1]);
-
+    
+    if (!res->logger){
+        // No se puede usar el logger, así que imprimimos a stderr
+        fprintf(stderr, "Error al crear el logger.\n");
+        return false;
+    }
     if (argc != 2){
         loggear_error(res->logger, "Hay un error en los parametros pasados");
-        return 1;
+        return false;
     }
 
     res->server_fd = -1;

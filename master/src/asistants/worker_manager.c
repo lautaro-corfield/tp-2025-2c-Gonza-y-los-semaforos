@@ -10,7 +10,7 @@ void* atender_worker(void* args) {
 
     master_worker_connected(worker);
     
-    sem_wait(worker->inicializado); // Espera canal de interrupciones
+    sem_wait(&worker->inicializado); // Espera canal de interrupciones
 
     bool conectado = true;
     while (conectado) {
