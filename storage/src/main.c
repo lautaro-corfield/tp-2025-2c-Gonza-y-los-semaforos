@@ -31,6 +31,9 @@ int main(int argc, char* argv[]) {
         }
         
         t_nuevo_cliente* cliente = esperar_handshake(*cliente_fd);
+
+        // Enviamos hansdhake OK al Worker
+        confirm_handshake_worker(*cliente_fd);
         
         if (cliente == NULL) {
             loggear_error(resources.logger, "Fallo al recibir paquete");
@@ -47,14 +50,16 @@ int main(int argc, char* argv[]) {
             continue;
         }
 
-        loggear_info(resources.logger, "Conexion entrante de WORKER");
         
         worker_args_t* args = malloc(sizeof(worker_args_t));
-        args->worker_fd = cliente_fd;
+        args->worker_fd = *cliente_fd;
         args->cliente = cliente;
+        args->config = resources.config;
+        args->logger = resources.logger;
 
+        free(cliente_fd);
         pthread_t thread;
-        pthread_create(&thread, NULL, (void* (*)(void*))worker_handler, args);
+        pthread_create(&thread, NULL, worker_handler, args);
         pthread_detach(thread);
     }
     
@@ -85,6 +90,13 @@ bool inicializar(storage_resources_t* res, int argc, char* argv[]) {
         return false;
     }
     return true;
+}
+
+void confirm_handshake_worker(int worker_fd){
+    t_buffer* buffer = buffer_create(0);
+    t_package* paquete_handshake_ok = create_package(HANDSHAKE_OK, buffer);
+    send_package(worker_fd, paquete_handshake_ok);
+    destroy_package(paquete_handshake_ok);
 }
 
 void liberar_recursos(storage_resources_t* res) {

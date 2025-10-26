@@ -96,7 +96,6 @@ int main(int argc, char* argv[]) {
 
         t_nuevo_cliente* cliente = esperar_handshake(*client_fd);
         
-
         if (cliente == NULL) {
             loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
             

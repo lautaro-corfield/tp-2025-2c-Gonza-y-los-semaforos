@@ -16,6 +16,8 @@ int main(int argc, char* argv[]) {
 
     loggear_info(resources.base.logger, "Worker listo para recibir queries.");
 
+    int retardo_memoria_seconds = config_get_int_value(resources.base.config, KEY_RETARDO_MEMORIA) / 1000;
+
     bool ejecutando = true;
 
     //Creamos un hilo especifico para escuchar interrupciones.
@@ -32,33 +34,23 @@ int main(int argc, char* argv[]) {
     pthread_detach(hilo_interrupter);
 
 	while (true){
-		//Logica de eschuchar asignacion de QC
-		loggear_info(resources.base.logger, "Esperando asignacion de QC");
 		qc_t* qc = recibir_query(resources.master_fd, resources.base.logger); //Se queda en espera a que le asignen un QC
-		
-		if (qc == NULL){
-		    loggear_info(resources.base.logger, "Error, QC es NULL");
-		}
-				
+						
 		do {
-            if (qc == NULL) {
-                loggear_info(resources.base.logger, "Worker sin asignacion, pid %d", resources.worker_id);
-                sleep(2);
-                continue;
-            }
-            loggear_info(resources.base.logger, "QC %s asignado", qc->path);
-
 			//Logica de ejecucion de QC
-			t_instruccion* instruccion = obtener_siguiente_instruccion(qc);
+			t_instruccion* instruccion = obtener_siguiente_instruccion(qc, resources.base.logger);
 			ejecutando = ejecutar_instruccion(&resources, instruccion, resources.master_fd, qc);
+            if (ejecutando){
+                loggear_info(resources.base.logger, "## Query %d: - Instrucción realizada: %s", qc->id, instruccion->operador);
+            }
 
 			//Logica de eschuchar interrupcion de QC
 			pthread_mutex_lock(&resources.mutex_interrupcion);
 			if (interrupcion_flag){
 				interrupcion_flag = false;
 				pthread_mutex_unlock(&resources.mutex_interrupcion);
-				loggear_info(resources.base.logger, "Atendiendo interrupción");			
-				
+                loggear_info(resources.base.logger, "## Query %d: Desalojada por pedido del Master", qc->id);
+
 				interrumpir_ejecucion(qc, resources.master_fd, resources.base.logger, motivo_interrupcion);
 
 				ejecutando = false; // Solo para salir del do-while
@@ -77,14 +69,14 @@ qc_t* recibir_query(int socket_cliente, t_logger* logger){
     t_package* package = recv_package(socket_cliente);
 
     if (package == NULL) {
-        loggear_info(logger, "Package is null.");
         return NULL;
     }
 
+
     switch (package->opcode){
         case QUERY_REQUEST:
-            loggear_info(logger, "Recibida nueva query.");
             qc_t* qc = inicializar_qc(package->buffer, logger);
+            loggear_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", qc->id ,qc->path);
             return qc;  
         default:
             break;
@@ -96,9 +88,8 @@ qc_t* recibir_query(int socket_cliente, t_logger* logger){
 qc_t * inicializar_qc(t_buffer* data, t_logger *logger){
     qc_t* qc = malloc(sizeof(qc_t));
     qc->path = buffer_read_string(data);
-    qc->prioridad = malloc(sizeof(int));
-    buffer_read(data, qc->prioridad, sizeof(int));
-    qc->pc = 0;
+    qc->pc = buffer_read_int32(data);
+    qc->id = buffer_read_int32(data);
 
     qc->instrucciones = leer_instrucciones_de_archivo(qc->path, logger);
 
@@ -110,7 +101,7 @@ t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
     FILE* archivo = fopen(path, "r");
     if (archivo == NULL) {
         loggear_info(logger, "Error al intentar leer instrucciones desde archivo.");
-        return instrucciones;
+        abort();
     }
 
     char linea[256];
@@ -152,12 +143,13 @@ t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
     return instrucciones;
 }
 
-t_instruccion* obtener_siguiente_instruccion(qc_t* qc){	
+t_instruccion* obtener_siguiente_instruccion(qc_t* qc,t_logger *logger){	
 	if (qc->pc >= list_size(qc->instrucciones)){
 		return NULL;
 	}
 	
 	t_instruccion* instruccion = list_get(qc->instrucciones, qc->pc);
+    loggear_info(logger, "## Query %d: FETCH - Program Counter: %d - %s", qc->id, qc->pc, instruccion->operador);
 	qc->pc++;
 	return instruccion;
 }
@@ -167,14 +159,14 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
         return false;
     }
 
-    loggear_info(res->base.logger, "Ejecutando instrucción: %s", instruccion->operador);
-
     //TO DO: Memoria virtual (PARA WRITE/READ)
+
+    send_to_storage(res, instruccion);
     if (strcmp(instruccion->operador, "CREATE") == 0 ||
         strcmp(instruccion->operador, "TRUNCATE") == 0 ||
-        strcmp(instruccion->operador, "TAG") == 0) {
+        strcmp(instruccion->operador, "TAG") == 0 || 
+        strcmp(instruccion->operador, "DELETE") == 0){
 
-        send_to_storage(res, instruccion);
         return escuchar_storage(res, NULL);
 
     } else if (strcmp(instruccion->operador, "WRITE") == 0) {
@@ -185,7 +177,6 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
         return result;
 
     } else if (strcmp(instruccion->operador, "READ") == 0) {
-
         char* lectura = NULL;
         bool result = escuchar_storage(res, &lectura); // TO-DO: Implementar lógica de memoria virtual
         free(lectura);
@@ -227,17 +218,14 @@ bool escuchar_storage(worker_resources_t * res, char * informacion){
             case INSTRUCTION_EXECUTED_CORRECTLY:
                 destroy_package(paquete);
                 return true;
-
             case ERROR_EXECUTING_INSTRUCTION:
-                loggear_warning(res->base.logger, "Error al ejecutar instrucción.");
+                loggear_error(res->base.logger, "Error al ejecutar instrucción.");
                 destroy_package(paquete);
                 return false;
             case WRITE_CORRECTLY:
             case READ_CORRECTLY:
-                if (informacion != NULL) {
-                    *informacion = buffer_read_string(paquete->buffer);
-                    loggear_info(res->base.logger, "Lectura/Escritura: %s", *informacion);
-                }
+                informacion = buffer_read_string(paquete->buffer);
+                loggear_info(res->base.logger, "Lectura/Escritura: %s", informacion);
                 destroy_package(paquete);
                 return true;
 
@@ -272,7 +260,7 @@ void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
 
-    t_package * paquete = create_package(QUERY_FINISHED, buffer);
+    t_package * paquete = create_package(END_QUERY, buffer);
 
     send_package(socket_cliente, paquete);
 
@@ -371,6 +359,18 @@ void realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger) 
     destroy_package(paquete);
 
     loggear_info(logger, "Handshake enviado al Master con Worker ID: %d", worker_id);
+
+    t_package* package = recv_package(socket);
+
+    if (package == NULL) {
+        return false;
+    }
+
+    if (package->opcode != HANDSHAKE_OK) {
+        loggear_error(logger, "Worker no recibio OK handshake de Master");
+        destroy_package(package);
+        return false;
+    }
 }
 
 void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logger) {
@@ -382,10 +382,22 @@ void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logge
     t_package* paquete = create_package(HANDSHAKE, buffer);
     send_package(socket, paquete);
     destroy_package(paquete);
+    
+    loggear_info(logger, "Handshake Interrupt enviado al Master con Worker ID: %d", worker_id);
 
-    loggear_info(logger, "Handshake enviado al Master con Worker ID: %d", worker_id);
+    t_package* package = recv_package(socket);
+
+    if (package == NULL) {
+        return false;
+    }
+
+    if (package->opcode != HANDSHAKE_OK) {
+        loggear_error(logger, "Worker Interrupt no recibio OK handshake de Master %d", worker_id);
+        destroy_package(package);
+        return false;
+    }
+
 }
-
 
 void realizar_handshake_storage(int socket, t_logger* logger) {
     t_buffer* buffer = buffer_create(0);
@@ -397,6 +409,19 @@ void realizar_handshake_storage(int socket, t_logger* logger) {
     destroy_package(paquete);
 
     loggear_info(logger, "Handshake enviado al Storage");
+
+    t_package* package = recv_package(socket);
+
+    if (package == NULL) {
+        return false;
+    }
+
+    if (package->opcode != HANDSHAKE_OK) {
+        loggear_error(logger, "Worker no recibio OK handshake de Storage");
+        destroy_package(package);
+        return false;
+    }
+
 }
 
 void set_interruption(void* args) {
@@ -420,11 +445,9 @@ void set_interruption(void* args) {
 
 void qc_destroy(qc_t * qc){
     if (qc == NULL) return;
-    free(qc->prioridad);
-    free(qc->pc);
     free(qc->instrucciones);
+    free(qc->id);
     if (qc->path != NULL) free(qc->path);
-
     free(qc);
 }
 

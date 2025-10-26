@@ -158,7 +158,7 @@ void master_register_worker(worker_t* worker) {
     pthread_mutex_lock(&master->mutex_lista_workers);
     list_add(master->workers, worker);
 
-    sem_post(worker->inicializado); //Señal para que el worker manager empiece a operar
+    sem_post(&worker->inicializado); //Señal para que el worker manager empiece a operar
 
     pthread_mutex_lock(&master->mutex_lista_queries);
     qc_t* query = master->next_query();
@@ -178,6 +178,8 @@ void master_register_worker(worker_t* worker) {
 void master_worker_disconnected(worker_t* worker){
     if (worker == NULL) return;
 
+    int qc_id = -1;
+
     pthread_mutex_lock(&master->mutex_lista_workers);
     pthread_mutex_lock(&master->mutex_lista_queries);
 
@@ -188,6 +190,7 @@ void master_worker_disconnected(worker_t* worker){
     worker_set_query(worker, NULL);
 
     if (qc != NULL) {
+        qc_id = qc->id;
         qc_set_estado(qc, EXIT);
         qc_set_worker(qc, NULL);
         remove_qc_from_list(master->exec, qc);
@@ -197,6 +200,14 @@ void master_worker_disconnected(worker_t* worker){
 
     pthread_mutex_unlock(&master->mutex_lista_queries);
     pthread_mutex_unlock(&master->mutex_lista_workers);
+
+    loggear_warning(
+        logger, 
+        "## Se desconecta el Worker %d - Se finaliza la Query %d - Cantidad total de Workers: %d", 
+        worker->id,
+        qc_id,
+        master_worker_count()
+    );
 
     if (qc != NULL) {
         t_buffer* buffer = buffer_create(0);
@@ -356,8 +367,10 @@ void master_worker_end(worker_t* worker){
     if (nueva != NULL)
     {
         t_buffer* buffer = buffer_create(0);
-        buffer_add_int32(buffer, nueva->pc);
         buffer_add_string(buffer, nueva->nombre_archivo);
+        buffer_add_int32(buffer, nueva->pc);
+        buffer_add_int32(buffer, nueva->id);
+
         
         t_package* paquete_exec = create_package(QUERY_REQUEST, buffer);
         send_package(*(worker->fd_principal), paquete_exec);
@@ -431,8 +444,9 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
     
     if (nueva_qc_a_ejecutar){
         t_buffer* buffer = buffer_create(0);
-        buffer_add_int32(buffer, nueva->pc);
         buffer_add_string(buffer, nueva->nombre_archivo);
+        buffer_add_int32(buffer, nueva->pc);
+        buffer_add_int32(buffer, nueva->id);
         
         t_package* paquete = create_package(QUERY_REQUEST, buffer);
         send_package(*(worker->fd_principal), paquete);
@@ -566,8 +580,10 @@ static void master_enviar_query(qc_t* qc, worker_t* worker) {
     }
 
     t_buffer* buffer = buffer_create(0);
-    buffer_add_int32(buffer, pc);
     buffer_add_string(buffer, qc->nombre_archivo ? qc->nombre_archivo : "");
+    buffer_add_int32(buffer, pc);
+    buffer_add_int32(buffer, qc->id);
+
 
     t_package* paquete = create_package(QUERY_REQUEST, buffer);
     int sent = send_package(worker_fd, paquete);

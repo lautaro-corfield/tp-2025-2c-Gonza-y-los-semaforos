@@ -24,9 +24,9 @@ typedef struct {
 
 typedef struct{
     char* path;
-    int* prioridad;
     int pc;
     t_list* instrucciones;
+    int32_t id;
 } qc_t;
 
 bool inicializar(worker_resources_t* res, int argc, char* argv[]);
@@ -34,7 +34,7 @@ bool inicializar(worker_resources_t* res, int argc, char* argv[]);
 qc_t* recibir_query(int socket_cliente, t_logger * logger);
 qc_t * inicializar_qc(t_buffer* data, t_logger *logger);
 t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger);
-t_instruccion* obtener_siguiente_instruccion(qc_t* qc);
+t_instruccion* obtener_siguiente_instruccion(qc_t* qc,t_logger *logger);
 
 void realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger);
 void liberar_recursos(worker_resources_t* res);

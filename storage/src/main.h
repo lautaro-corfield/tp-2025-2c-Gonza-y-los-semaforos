@@ -31,13 +31,15 @@ typedef struct {
 } storage_resources_t;
 
 typedef struct {
-    int* worker_fd;
+    int worker_fd;
     t_nuevo_cliente* cliente;
+    t_logger * logger;
+    t_config * config;
 } worker_args_t;
 
-
-
 bool inicializar(storage_resources_t* res, int argc, char* argv[]);
+
 void liberar_recursos(storage_resources_t* res);
+void confirm_handshake_worker(int worker_fd);
 
 #endif

@@ -13,24 +13,29 @@
 #include <fcntl.h>
 #include <stdio.h>
 
-bool create_file(const char* operands, int worker_fd);
-bool truncate_file(const char* operands, int worker_fd);
-bool write_to_file(const char* operands, int worker_fd);
-bool read_from_file(const char* operands, int worker_fd);
-bool tag_file(const char* operands, int worker_fd);
-bool flush_file(const char* operands, int worker_fd);
-bool commit_file(const char* operands, int worker_fd);
-bool end_file(const char* operands, int worker_fd);
-
-
+typedef struct {
+    int worker_fd;
+    char* operandos;
+    char* data_to_send;
+} args_operation_t;
 typedef struct {
     const char* command;
-    bool (*handler)(const char*, int);
+    bool (*handler)(args_operation_t* args);
 } command_entry_t;
 
 extern command_entry_t command_table[];
 
-void* worker_handler(void* args);
-void* send_ok_to_work(int worker_fd);
-void* send_error_to_work(int worker_fd);
+bool create_file(args_operation_t* args);
+bool truncate_file(args_operation_t* args);
+bool write_to_file(args_operation_t* args);
+bool read_from_file(args_operation_t* args);
+bool tag_file(args_operation_t* args);
+bool flush_file(args_operation_t* args);
+bool commit_file(args_operation_t* args);
+bool end_file(args_operation_t* args);
+
+
+void worker_handler(void* args);
+void send_ok_to_worker(int worker_fd, op_code response_type, char* message);
+void send_error_to_worker(int worker_fd);
 #endif // WORKER_HANDLER_H
