@@ -51,7 +51,7 @@ void handle_delay_by_operation(const char* instruction, int retardo_operacion, i
 }
 
 
-void worker_handler(void* args) {
+void* worker_handler(void* args) {
     worker_args_t* worker_args = (worker_args_t*) args;
 
     int retardo_operacion = config_get_int_value(worker_args->config, KEY_RETARDO_OPERACION) / 1000; // Miliseconds

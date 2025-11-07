@@ -13,7 +13,8 @@ int main(int argc, char* argv[]) {
      * Se debe inicializar el FS aquí
      */
     const char* punto_montaje = config_get_string_value(resources.config, "PUNTO_MONTAJE");
-    fs_init(punto_montaje, resources.logger);
+    const char* fresh_start = config_get_string_value(resources.config, "FRESH_START");
+    fs_init(punto_montaje, fresh_start);
     
 
 

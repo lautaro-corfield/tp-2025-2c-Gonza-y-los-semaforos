@@ -1,167 +1,210 @@
 
 #include "fs.h"
 
-static bool ensure_mount_point(const char* mount_point);
-static bool ensure_directory(const char* path, mode_t mode);
-static bool ensure_file(const char* path);
-static char* join_path(const char* base, const char* child);
+//static void crear_file_tag(char* base_path, char* file, char* tag);
 
-bool fs_init(const char* mount_point) {
-    if (!ensure_mount_point(mount_point)) {
-        return false;
+bool fs_init(const char* mount_point, bool fresh_start) {
+    if (fresh_start) {
+        fresh_start_fs(mount_point);
     }
-
-    char* path = join_path(mount_point, "physical_blocks");
-    if (path == NULL) {
-        return false;
-    }
-    bool result = ensure_directory(path, 0775);
-    free(path);
-    if (!result) {
-        return false;
-    }
-
-    path = join_path(mount_point, "files");
-    if (path == NULL) {
-        return false;
-    }
-    result = ensure_directory(path, 0775);
-    free(path);
-    if (!result) {
-        return false;
-    }
-
-    path = join_path(mount_point, "superblock.config");
-    if (path == NULL) {
-        return false;
-    }
-    result = ensure_file(path);
-    free(path);
-    if (!result) {
-        return false;
-    }
-
-    path = join_path(mount_point, "bitmap.bin");
-    if (path == NULL) {
-        return false;
-    }
-    result = ensure_file(path);
-    free(path);
-    if (!result) {
-        return false;
-    }
-
-    path = join_path(mount_point, "blocks_hash_index.config");
-    if (path == NULL) {
-        return false;
-    }
-    result = ensure_file(path);
-    free(path);
-    if (!result) {
-        return false;
-    }
-
     return true;
 }
 
-static bool ensure_mount_point(const char* mount_point) {
-    struct stat st = {0};
+void fresh_start_fs(const char* mount_point) {
+    delete_recursive_mount(mount_point);
 
-    if (stat(mount_point, &st) == -1) {
-        if (errno != ENOENT) {
-            loggear_error(logger, "Error accediendo al punto de montaje %s: %s", mount_point, strerror(errno));
-            return false;
-        }
-
-        if (mkdir(mount_point, 0775) == -1) {
-            loggear_error(logger, "No se pudo crear el punto de montaje %s: %s", mount_point, strerror(errno));
-            return false;
-        }
-
-        loggear_info(logger, "Punto de montaje %s creado correctamente", mount_point);
-        return true;
-    }
-
-    if (!S_ISDIR(st.st_mode)) {
-        loggear_error(logger, "El path %s existe pero no es un directorio", mount_point);
-        return false;
-    }
-
-    loggear_info(logger, "Punto de montaje %s disponible", mount_point);
-    return true;
+    //init_mount_point(mount_point);
 }
 
-static bool ensure_directory(const char* path, mode_t mode) {
-    struct stat st = {0};
+/**  Estructura del Directorio de Files
+ * borrar_files_dir()        // Borra todo /files/
+ *  ├── borrar_file()        // Borra un File (ej. MATERIAS)
+ *  │    ├── borrar_tag()    // Borra un Tag (ej. BASE)
+ *  │    │    ├── borrar_logical_dir() // Borra logical_blocks y sus archivos
+ *  │    │    └── borrar_metadata()
+ *  │    └── rmdir(Tag)
+ *  └── rmdir(File)
+ */
+
+void borrar_logical_dir(const char* base_path) {
+    DIR* dir = opendir(base_path);
+    if (!dir) return;
+
+    struct dirent* entry;
+    char fullpath[512];
+
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+
+        snprintf(fullpath, sizeof(fullpath), "%s/%s", base_path, entry->d_name);
+        unlink(fullpath);  // Borra el bloque lógico (hard link)
+        printf("  Eliminado bloque lógico: %s\n", fullpath);
+    }
+
+    closedir(dir);
+    rmdir(base_path);
+    printf("Eliminado directorio de bloques: %s\n", base_path);
+}
+
+void borrar_tag(const char* base_path) {
+    
+    // 1. Borrar logical_blocks/
+    char path[512];
+    snprintf(path, sizeof(path), "%s/logical_blocks", base_path);
+    borrar_logical_dir(path);
+
+    // 2. Borrar metadata.config
+    snprintf(path, sizeof(path), "/%s/metadata.config", base_path);
+    unlink(path);
+    printf("  Eliminado metadata: %s\n", path);
+
+    // 3. Borrar directorio del Tag
+    rmdir(base_path);
+    printf("Eliminado Tag: %s\n", base_path);
+}
+
+void borrar_file(const char* base_path) {
+
+    DIR* dir = opendir(base_path);
+    if (!dir) return;
+
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+        
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s", base_path, entry->d_name);
+
+        // Cada entrada dentro del File es un Tag
+        borrar_tag(path);
+    }
+
+    closedir(dir);
+    rmdir(base_path);
+    printf("Archivo (File) eliminado: %s\n", base_path);
+}
+
+void borrar_files_dir(const char* base_path) {
+    DIR* dir = opendir(base_path);
+    if (!dir) return;
+
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s", base_path, entry->d_name);
+
+        borrar_file(path);
+    }
+
+    closedir(dir);
+    printf("Todos los Files eliminados.\n");
+}
+
+/**
+ * physical_blocks/
+*/
+
+void borrar_physical_blocks_dir(const char* base_path) {
+    DIR* dir = opendir(base_path);
+    if (!dir) {
+        // No existe todavía, no hay nada que borrar
+        return;
+    }
+
+    struct dirent* entry;
+    char fullpath[512];
+
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+
+        snprintf(fullpath, sizeof(fullpath), "%s/%s",base_path, entry->d_name);
+        if (unlink(fullpath) != 0)
+            perror("Error eliminando bloque físico");
+    }
+
+    closedir(dir);
+    printf("Bloques físicos eliminados.\n");
+}
+
+
+
+/** Estructura del Storage
+ * storage/
+ * ├── superblock.config
+ * ├── bitmap.bin
+ * ├── blocks_hash_index.config
+ * ├── physical_blocks/             -> borrar_physical_blocks_dir()
+ * └── files/                       -> borrar_files_dir()
+*/
+
+bool existe_dir(const char* path) {
+    struct stat st;
     if (stat(path, &st) == -1) {
-        if (errno != ENOENT) {
-            loggear_error(logger, "Error accediendo al directorio %s: %s", path, strerror(errno));
-            return false;
-        }
-
-        if (mkdir(path, mode) == -1) {
-            loggear_error(logger, "No se pudo crear el directorio %s: %s", path, strerror(errno));
-            return false;
-        }
-
-        loggear_info(logger, "Directorio %s creado", path);
-        return true;
-    }
-
-    if (!S_ISDIR(st.st_mode)) {
-        loggear_error(logger, "El path %s existe pero no es un directorio", path);
         return false;
     }
-
-    return true;
+    return S_ISDIR(st.st_mode);
 }
 
-static bool ensure_file(const char* path) {
-    FILE* file = fopen(path, "rb");
-    if (file != NULL) {
-        fclose(file);
-        return true;
+void delete_recursive_mount(const char* mount_point) {
+
+    if (existe_dir(mount_point)) {
+        return;
     }
 
-    if (errno != ENOENT) {
-        loggear_error(logger, "Error accediendo al archivo %s: %s", path, strerror(errno));
-        return false;
-    }
+    // 1. Borrar physical_blocks/
+    char physical_blocks_path[512];
+    sprintf(physical_blocks_path, "%s/physical_blocks", mount_point);
+    borrar_physical_blocks_dir(physical_blocks_path);
 
-    file = fopen(path, "wb");
-    if (file == NULL) {
-        loggear_error(logger, "No se pudo crear el archivo %s: %s", path, strerror(errno));
-        return false;
-    }
+    // 2. Borrar files/
+    char files_path[512];
+    sprintf(files_path, "%s/files", mount_point);
+    borrar_files_dir(files_path);
 
-    fclose(file);
-    loggear_info(logger, "Archivo %s creado", path);
-    return true;
+    // 3. Borrar otros archivos en el mount_point
+    char bitmap_path[512];
+    sprintf(bitmap_path, "%s/bitmap.bin", mount_point);
+    unlink(bitmap_path);
+
+    char blocks_index_path[512];
+    sprintf(blocks_index_path, "%s/blocks_hash_index.config", mount_point);
+    unlink(blocks_index_path);
+
 }
 
-static char* join_path(const char* base, const char* child) {
-    size_t base_len = strlen(base);
-    size_t child_len = strlen(child);
 
-    // Espacio para base + '/' + child + '\0'
-    size_t total_len = base_len + 1 + child_len + 1;
-    if (total_len > PATH_MAX) {
-        loggear_error(logger, "El path %s/%s excede la longitud permitida", base, child);
-        return NULL;
-    }
 
-    char* path = malloc(total_len);
-    if (path == NULL) {
-        loggear_error(logger, "No se pudo reservar memoria para construir el path %s/%s", base, child);
-        return NULL;
-    }
 
-    int written = snprintf(path, total_len, "%s/%s", base, child);
-    if (written < 0 || (size_t)written >= total_len) {
-        free(path);
-        loggear_error(logger, "No se pudo construir el path para %s", child);
-        return NULL;
-    }
 
-    return path;
-}
+
+
+
+
+// void crear_file(const char* mount_point, const char* file) {
+//     char path[512];
+//     sprintf(path, "%s/files/%s", mount_point, file);
+//     mkdir(path, 0777);
+// }
+
+// void crear_file_tag(char* base_path, char* file, char* tag) {
+//     char path[512];
+//     sprintf(path, "%s/files/%s", base_path, file);
+//     mkdir(path, 0777);
+
+//     sprintf(path, "%s/files/%s/%s", base_path, file, tag);
+//     mkdir(path, 0777);
+
+//     sprintf(path, "%s/files/%s/%s/logical_blocks", base_path, file, tag);
+//     mkdir(path, 0777);
+
+//     sprintf(path, "%s/files/%s/%s/metadata.config", base_path, file, tag);
+//     FILE* meta = fopen(path, "w");
+//     fprintf(meta, "TAMAÑO=0\nBLOCKS=[]\nESTADO=WORK_IN_PROGRESS\n");
+//     fclose(meta);
+// }

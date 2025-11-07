@@ -22,6 +22,7 @@
 #include <commons/config.h>
 
 #include "worker_handler.h"
+#include "fs.h"
 
 typedef struct {
     pthread_mutex_t mutex_archivos;

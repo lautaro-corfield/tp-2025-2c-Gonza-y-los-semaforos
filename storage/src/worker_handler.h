@@ -35,7 +35,7 @@ bool commit_file(args_operation_t* args);
 bool end_file(args_operation_t* args);
 
 
-void worker_handler(void* args);
+void * worker_handler(void* args);
 void send_ok_to_worker(int worker_fd, op_code response_type, char* message);
 void send_error_to_worker(int worker_fd);
 #endif // WORKER_HANDLER_H
