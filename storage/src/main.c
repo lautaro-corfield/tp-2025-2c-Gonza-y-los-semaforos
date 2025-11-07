@@ -1,5 +1,6 @@
 #include "main.h"
 
+
 int main(int argc, char* argv[]) {
     storage_resources_t resources = {0};
 
@@ -7,6 +8,14 @@ int main(int argc, char* argv[]) {
         liberar_recursos(&resources);
         abort();
     }
+
+    /**
+     * Se debe inicializar el FS aquí
+     */
+    const char* punto_montaje = config_get_string_value(resources.config, "PUNTO_MONTAJE");
+    fs_init(punto_montaje, resources.logger);
+    
+
 
     char* puerto_escucha = config_get_string_value(resources.config, KEY_PUERTO_ESCUCHA);
 
