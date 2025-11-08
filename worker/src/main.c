@@ -1,6 +1,8 @@
 #include <main.h>
 // --- Main ---
 
+t_memoria* MEMORIA_INTERNA = NULL;
+
 int main(int argc, char* argv[]) {
     worker_resources_t resources = {0};
 
@@ -10,6 +12,13 @@ int main(int argc, char* argv[]) {
     }
 
     if (!conectar_a_servidores(&resources)) {
+        liberar_recursos(&resources);
+        abort();
+    }
+
+    int tam_memoria_total = config_get_int_value(resources.base.config, KEY_TAM_MEMORIA);
+    
+    if (!inicializar_memoria(&resources, tam_memoria_total)){
         liberar_recursos(&resources);
         abort();
     }
@@ -71,7 +80,6 @@ qc_t* recibir_query(int socket_cliente, t_logger* logger){
     if (package == NULL) {
         return NULL;
     }
-
 
     switch (package->opcode){
         case QUERY_REQUEST:
@@ -171,12 +179,32 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
 
     } else if (strcmp(instruccion->operador, "WRITE") == 0) {
 
+        /*
+            1. Busco en memoria si tengo ese filetag cargado, si no lo tengo entonces lo inicializo.
+            2. Escribo en la memoria el contenido, si me faltan paginas entonces desalojo (segun el algoritmo configurado, voy al storage y guardo algunas paginas en el storage y luego las limpio de la memoria)
+            3. Escribo en las paginas y ya.
+        */
         char* escritura = NULL;
         bool result = escuchar_storage(res, &escritura); // TO-DO: Implementar lógica de memoria virtual
         free(escritura);
         return result;
 
     } else if (strcmp(instruccion->operador, "READ") == 0) {
+        /*
+            1. Busco en memoria si tengo ese filetag cargado, si no lo tengo entonces voy al storage a buscarlo.
+            2. Si tengo el filetag en memoria, busco a partir de la direccion base, si me faltan paginas voy al storage.
+            3. Devuelvo la lectura al master.
+        */
+
+        char* file_tag = instruccion->lista_operandos[0];
+
+        bool _cumple_file_tag(t_pagina* pagina){
+            return string_contains(pagina->file_tag, file_tag);
+        }
+
+        t_pagina* pagina_file = list_find(MEMORIA_INTERNA->tabla_paginas, _cumple_file_tag);
+        
+
         char* lectura = NULL;
         bool result = escuchar_storage(res, &lectura); // TO-DO: Implementar lógica de memoria virtual
         free(lectura);
@@ -280,7 +308,9 @@ bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
 
     res->master_fd = -1;
     res->storage_fd = -1;
+    res->tam_pagina = -1;
     res->worker_id = atoi(argv[2]);
+
     pthread_mutex_init(&res->mutex_interrupcion, NULL);
 
     if (!res->base.config) {
@@ -335,7 +365,7 @@ bool conectar_a_storage(worker_resources_t* res) {
         return false;
     }
 
-    realizar_handshake_storage(res->storage_fd, res->base.logger);
+    realizar_handshake_storage(res);
 
     loggear_info(res->base.logger, "## Conexión a Storage exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
     return true;
@@ -399,29 +429,30 @@ void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logge
 
 }
 
-void realizar_handshake_storage(int socket, t_logger* logger) {
+void realizar_handshake_storage(worker_resources_t * res) {
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
 
     t_package* paquete = create_package(HANDSHAKE, buffer);
-    send_package(socket, paquete);
+    send_package(res->storage_fd, paquete);
     destroy_package(paquete);
 
-    loggear_info(logger, "Handshake enviado al Storage");
+    loggear_info(res->base.logger, "Handshake enviado al Storage");
 
-    t_package* package = recv_package(socket);
+    t_package* package = recv_package(res->storage_fd);
 
     if (package == NULL) {
         return false;
     }
 
     if (package->opcode != HANDSHAKE_OK) {
-        loggear_error(logger, "Worker no recibio OK handshake de Storage");
+        loggear_error(res->base.logger, "Worker no recibio OK handshake de Storage");
         destroy_package(package);
         return false;
     }
 
+    res->tam_pagina = atoi(buffer_read_string(package->buffer));
 }
 
 void set_interruption(void* args) {
@@ -443,17 +474,64 @@ void set_interruption(void* args) {
     }
 }
 
-void qc_destroy(qc_t * qc){
-    if (qc == NULL) return;
-    free(qc->instrucciones);
-    free(qc->id);
-    if (qc->path != NULL) free(qc->path);
+bool inicializar_memoria(worker_resources_t *res, int tamanio_total) {
+    int tamanio_pagina = res->tam_pagina;
+
+    if (tamanio_total % tamanio_pagina != 0) {
+        loggear_error(res->base.logger, "El tamaño total de memoria (%d) no es múltiplo del tamaño de página (%d).", tamanio_total, tamanio_pagina);
+        return false;
+    }
+
+    MEMORIA_INTERNA = malloc(sizeof(t_memoria));
+    MEMORIA_INTERNA->tamanio_total = tamanio_total;
+    MEMORIA_INTERNA->tamanio_pagina = tamanio_pagina;
+    MEMORIA_INTERNA->cantidad_paginas = tamanio_total / tamanio_pagina;
+    MEMORIA_INTERNA->bloque_memoria = malloc(tamanio_total);
+    MEMORIA_INTERNA->tabla_paginas = list_create();
+
+    loggear_info(res->base.logger, "Memoria inicializada correctamente: %d bytes totales, %d bytes por página, %d páginas.",
+             tamanio_total, tamanio_pagina, MEMORIA_INTERNA->cantidad_paginas);
+
+    return true;
+}
+
+void qc_destroy(qc_t * qc) {
+    if (!qc) return;
+
+    if (qc->instrucciones){
+        list_destroy_and_destroy_elements(qc->instrucciones, (void*) instruccion_destroy);
+    }
+
+    if (qc->path){
+        free(qc->path);
+    }
+
     free(qc);
+}
+
+void instruccion_destroy(t_instruccion* inst) {
+    if (!inst) return;
+    if (inst->operador) free(inst->operador);
+    if (inst->operandos) free(inst->operandos);
+    if (inst->lista_operandos){
+        list_destroy_and_destroy_elements(inst->lista_operandos, free);
+    }
+    free(inst);
+}
+
+void destruir_memoria() {
+    if (!MEMORIA_INTERNA) return;
+    if (!list_is_empty(MEMORIA_INTERNA->tabla_paginas)){
+        list_destroy_and_destroy_elements(MEMORIA_INTERNA->tabla_paginas, free);
+    }
+    free(MEMORIA_INTERNA->bloque_memoria);
+    free(MEMORIA_INTERNA);
 }
 
 void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->master_fd);
     liberar_conexion(res->storage_fd);
+    destruir_memoria();
     if (res->base.config) config_destroy(res->base.config);
     if (res->base.logger) logger_destroy(res->base.logger);
 }

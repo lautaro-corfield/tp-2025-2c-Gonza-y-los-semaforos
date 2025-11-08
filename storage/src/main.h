@@ -43,6 +43,6 @@ typedef struct {
 bool inicializar(int argc, char* argv[]);
 
 void liberar_recursos();
-void confirm_handshake_worker(int worker_fd);
+void confirm_handshake_worker(int worker_fd, char* tam_bloque);
 
 #endif
