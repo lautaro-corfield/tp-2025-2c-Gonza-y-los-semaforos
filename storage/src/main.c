@@ -14,9 +14,11 @@ int main(int argc, char* argv[]) {
      */
     const char* punto_montaje = config_get_string_value(resources.config, "PUNTO_MONTAJE");
     const char* fresh_start = config_get_string_value(resources.config, "FRESH_START");
-    fs_init(punto_montaje, fresh_start);
+    if(fs_init(punto_montaje, fresh_start)){
+        liberar_recursos(&resources);
+        abort();
+    }
     
-
 
     char* puerto_escucha = config_get_string_value(resources.config, KEY_PUERTO_ESCUCHA);
 

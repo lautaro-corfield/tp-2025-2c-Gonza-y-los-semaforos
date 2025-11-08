@@ -1,21 +1,43 @@
-
 #include "fs.h"
 
 //static void crear_file_tag(char* base_path, char* file, char* tag);
 
 bool fs_init(const char* mount_point, bool fresh_start) {
+
+    char superblock_path[512];
+    sprintf(superblock_path, "%s/superblock.config", mount_point);
+    FILE* superblock = fopen(superblock_path, "r");
+    
+    if (superblock == NULL) {
+        // No existe superblock.config, no se puede inicializar FS
+        return false;
+    }
+    fclose(superblock);
+
     if (fresh_start) {
         fresh_start_fs(mount_point);
     }
+
     return true;
 }
 
 void fresh_start_fs(const char* mount_point) {
     delete_recursive_mount(mount_point);
 
-    //init_mount_point(mount_point);
+    init_mount_point(mount_point);
 }
 
+
+bool existe_dir(const char* path) {
+    struct stat st;
+    if (stat(path, &st) == -1) {
+        return false;
+    }
+    return S_ISDIR(st.st_mode);
+}
+
+
+//_______________________________________BORRADO_______________________________________//
 /**  Estructura del Directorio de Files
  * borrar_files_dir()        // Borra todo /files/
  *  ├── borrar_file()        // Borra un File (ej. MATERIAS)
@@ -132,8 +154,6 @@ void borrar_physical_blocks_dir(const char* base_path) {
     printf("Bloques físicos eliminados.\n");
 }
 
-
-
 /** Estructura del Storage
  * storage/
  * ├── superblock.config
@@ -142,14 +162,6 @@ void borrar_physical_blocks_dir(const char* base_path) {
  * ├── physical_blocks/             -> borrar_physical_blocks_dir()
  * └── files/                       -> borrar_files_dir()
 */
-
-bool existe_dir(const char* path) {
-    struct stat st;
-    if (stat(path, &st) == -1) {
-        return false;
-    }
-    return S_ISDIR(st.st_mode);
-}
 
 void delete_recursive_mount(const char* mount_point) {
 
@@ -178,12 +190,67 @@ void delete_recursive_mount(const char* mount_point) {
 
 }
 
+//_______________________________________CREADO_______________________________________//
+void creaete_tag(const char* base_path, const char* tag) {
+    char path[512];
+    // Crear directorio del Tag
+    sprintf(path, "%s/%s", base_path, tag);
+    mkdir(path, 0777);
 
+    // Crear logical_blocks/
+    sprintf(path, "%s/%s/logical_blocks", base_path, tag);
+    mkdir(path, 0777);
 
+    
 
+    // Crear metadata.config
+    sprintf(path, "%s/%s/metadata.config", base_path, tag);
+    FILE* meta = fopen(path, "w");
+    fprintf(meta, "TAMAÑO=0\nBLOCKS=[]\nESTADO=WORK_IN_PROGRESS\n");
+    fclose(meta);
+}
 
+void create_file(const char* mount_point, const char* file, const char* tag) {
+    char path[512];
+    sprintf(path, "%s/files/%s", mount_point, file);
+    mkdir(path, 0777);
 
+    create_tag(path, tag);
+}
 
+void init_mount_point(mount_point){
+
+    if (existe_dir(mount_point)) {
+        return;
+    }
+    
+    char path[512];
+    // Crear directorio mount_point
+    mkdir(mount_point, 0777);
+
+    // Crear physical_blocks/
+    sprintf(path, "%s/physical_blocks", mount_point);
+    mkdir(path, 0777);
+
+    // Crear files/
+    sprintf(path, "%s/files", mount_point);
+    mkdir(path, 0777);
+    sprintf(path, "%s/initial_file", path);
+    mkdir(path, 0777);
+    sprintf(path, "%s/BASE", path);
+    mkdir(path, 0777);
+    
+
+    // Crear bitmap.bin
+    sprintf(path, "%s/bitmap.bin", mount_point);
+    FILE* bitmap = fopen(path, "wb");
+    fclose(bitmap);
+
+    // Crear blocks_hash_index.config
+    sprintf(path, "%s/blocks_hash_index.config", mount_point);
+    FILE* index = fopen(path, "w");
+    fclose(index);
+}
 
 
 // void crear_file(const char* mount_point, const char* file) {
