@@ -2,14 +2,14 @@
 #include "main.h"
 
 command_entry_t command_table[] = {
-    { "CREATE", create_file },
-    { "TRUNCATE", truncate_file },
-    { "WRITE", write_to_file },
-    { "READ", read_from_file },
-    { "TAG", tag_file },
-    { "FLUSH", flush_file },
-    { "COMMIT", commit_file },
-    { "END", end_file },
+    { "CREATE", create_file_call },
+    { "TRUNCATE", truncate_file_call },
+    { "WRITE", write_to_file_call },
+    { "READ", read_from_file_call },
+    { "TAG", tag_file_call },
+    { "FLUSH", flush_file_call },
+    { "COMMIT", commit_file_call },
+    { "END", end_file_call },
     { NULL, NULL }
 };
 
@@ -105,7 +105,7 @@ void* worker_handler(void* args) {
 }
 
 
-bool create_file(args_operation_t* args) {
+bool create_file_call(args_operation_t* args) {
     //TO DO: CREATE FILE
     FILE* file = fopen(args->operandos, "w");
     if (!file) {
@@ -115,12 +115,12 @@ bool create_file(args_operation_t* args) {
     return true;
 }
 
-bool truncate_file(args_operation_t* args) {
+bool truncate_file_call(args_operation_t* args) {
     // TO DO: TRUNCATE FILE
     return true;
 }
 
-bool write_to_file(args_operation_t* args) {
+bool write_to_file_call(args_operation_t* args) {
     // TO DO: WRITE TO FILE
     char* content = "write_to_file";
 
@@ -128,7 +128,7 @@ bool write_to_file(args_operation_t* args) {
     return true;
 }
 
-bool read_from_file(args_operation_t* args) {
+bool read_from_file_call(args_operation_t* args) {
     //TO DO: READ FILE
     char* content = "read_from_file";
 
@@ -137,22 +137,22 @@ bool read_from_file(args_operation_t* args) {
     return true;
 }
 
-bool tag_file(args_operation_t* args) {
+bool tag_file_call(args_operation_t* args) {
     //TO DO: TAG FILE
     return true;
 }
 
-bool flush_file(args_operation_t* args) {
+bool flush_file_call(args_operation_t* args) {
     //TO DO: FLUSH FILE
     return true;
 }
 
-bool commit_file(args_operation_t* args) {
+bool commit_file_call(args_operation_t* args) {
     //TO DO: COMMIT FILE
     return true;
 }
 
-bool end_file(args_operation_t* args) {
+bool end_file_call(args_operation_t* args) {
     //TO DO: END FILE
     return true;
 }

@@ -25,14 +25,14 @@ typedef struct {
 
 extern command_entry_t command_table[];
 
-bool create_file(args_operation_t* args);
-bool truncate_file(args_operation_t* args);
-bool write_to_file(args_operation_t* args);
-bool read_from_file(args_operation_t* args);
-bool tag_file(args_operation_t* args);
-bool flush_file(args_operation_t* args);
-bool commit_file(args_operation_t* args);
-bool end_file(args_operation_t* args);
+bool create_file_call(args_operation_t* args);
+bool truncate_file_call(args_operation_t* args);
+bool write_to_file_call(args_operation_t* args);
+bool read_from_file_call(args_operation_t* args);
+bool tag_file_call(args_operation_t* args);
+bool flush_file_call(args_operation_t* args);
+bool commit_file_call(args_operation_t* args);
+bool end_file_call(args_operation_t* args);
 
 
 void * worker_handler(void* args);

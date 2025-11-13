@@ -20,9 +20,11 @@
 #include <utils/comunication/comunication.h>
 
 #include <commons/config.h>
+#include <commons/string.h>
 
 #include "worker_handler.h"
 #include "fs.h"
+
 
 typedef struct {
     pthread_mutex_t mutex_archivos;
@@ -38,9 +40,9 @@ typedef struct {
     t_config * config;
 } worker_args_t;
 
-bool inicializar(storage_resources_t* res, int argc, char* argv[]);
+bool inicializar(int argc, char* argv[]);
 
-void liberar_recursos(storage_resources_t* res);
+void liberar_recursos();
 void confirm_handshake_worker(int worker_fd);
 
 #endif

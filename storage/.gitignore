@@ -17,3 +17,8 @@ obj/
 !.vscode/launch.json
 !.vscode/settings.json
 !.vscode/tasks.json
+
+/physical_blocks
+/files
+blocks_hash_index.config
+bitmap.bin
