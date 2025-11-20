@@ -1,35 +1,19 @@
 #include "fs.h"
 
 //static void crear_file_tag(char* base_path, char* file, char* tag);
-void init_bitmap(const char* bitmap_path) {
-    int bitmap_bytes = (num_blocks + 7) / 8;
 
-    // Abrir archivo en modo binario de escritura (crea o sobreescribe)
-    FILE* f = fopen(bitmap_path, "wb");
-    if (!f) {
-        perror("Error creando bitmap.bin");
-        return;
-    }
+fs_t* fs_init(char* mount_path, bool fresh_start) {
+    
+    paths_t paths;
+    paths.mount_point = mount_path;
+    paths.superblock_path = string_from_format("%s/superblock.config", mount_path);
+    paths.files_path = string_from_format("%s/files", mount_path);
+    paths.pysical_blocks_path = string_from_format("%s/physical_blocks", mount_path);
+    paths.bitmap_path = string_from_format("%s/bitmap.bin", mount_path);
+    paths.blocks_hash_index_path = string_from_format("%s/blocks_hash_index.config", mount_path);    
 
-    // Crear buffer lleno de ceros
-    unsigned char* zeros = calloc(1, bitmap_bytes);
-    if (!zeros) {
-        perror("Error reservando memoria para bitmap");
-        fclose(f);
-        return;
-    }
-
-    // Escribir en disco
-    fwrite(zeros, 1, bitmap_bytes, f);
-
-    free(zeros);
-    fclose(f);
-
-    printf("Bitmap inicializado con %d bytes (%d bloques libres)\n",
-           bitmap_bytes, num_blocks);
-}
-
-bool fs_init(const char* mount_point, bool fresh_start) {
+    loggear_info(logger, "Mount path. %s", paths.mount_point);
+    loggear_info(logger, "Superblock path. %s", paths.superblock_path);
 
     t_config* config_sb = config_create(paths.superblock_path);
 
@@ -38,25 +22,29 @@ bool fs_init(const char* mount_point, bool fresh_start) {
         return false;
     }
 
-    fs_size = config_get_int_value(config_sb, "FS_SIZE");
-    block_size = config_get_int_value(config_sb, "BLOCK_SIZE");
-    num_blocks = fs_size / block_size;
+    fs_t* filesystem = malloc(sizeof(fs_t));
+    filesystem->paths = paths;
+    filesystem->fs_size = config_get_int_value(config_sb, "FS_SIZE");
+    filesystem->block_size = config_get_int_value(config_sb, "BLOCK_SIZE");
+    filesystem->num_blocks = filesystem->fs_size / filesystem->block_size;
+    filesystem->bitmap = NULL;
 
     config_destroy(config_sb);
 
     if (fresh_start) {
-        fresh_start_fs(mount_point);
+        fresh_start_fs(filesystem);
+    } else {
+        //start_fs(filesystem);
     }
 
-    return true;
+    return filesystem;
 }
 
-void fresh_start_fs(const char* mount_point) {
-    delete_recursive_mount(mount_point);
+void fresh_start_fs(fs_t * filesystem) {
+    delete_recursive_mount(filesystem);
 
-    init_mount_point(mount_point);
+    create_mount_point(filesystem);
 }
-
 
 bool existe_dir(const char* path) {
     struct stat st;
@@ -195,52 +183,61 @@ void borrar_physical_blocks_dir(const char* base_path) {
  * └── files/                       -> borrar_files_dir()
 */
 
-void delete_recursive_mount(const char* mount_point) {
+void delete_recursive_mount(fs_t* filesystem) {
 
-    if (!existe_dir(mount_point)) {
+    if (!existe_dir(filesystem->paths.mount_point)) {
         return;
     }
 
     // 1. Borrar physical_blocks/
-    char physical_blocks_path[512];
-    sprintf(physical_blocks_path, "%s/physical_blocks", mount_point);
+    char* physical_blocks_path = filesystem->paths.pysical_blocks_path;
     borrar_physical_blocks_dir(physical_blocks_path);
 
     // 2. Borrar files/
-    char files_path[512];
-    sprintf(files_path, "%s/files", mount_point);
+    char* files_path = filesystem->paths.files_path;
     borrar_files_dir(files_path);
 
     // 3. Borrar otros archivos en el mount_point
-    char bitmap_path[512];
-    sprintf(bitmap_path, "%s/bitmap.bin", mount_point);
+    char* bitmap_path = filesystem->paths.bitmap_path;
     unlink(bitmap_path);
 
-    char blocks_index_path[512];
-    sprintf(blocks_index_path, "%s/blocks_hash_index.config", mount_point);
+    char* blocks_index_path = filesystem->paths.blocks_hash_index_path;
     unlink(blocks_index_path);
 
 }
 
 //_______________________________________CREADO_______________________________________//
-void create_logical_blocks_dir(const char* base_path) {
+void create_logical_blocks_dir(fs_t* filesystem, const char* base_path) {
     char path[512];
     sprintf(path, "%s/metadata.config", base_path);
     t_config* config_file = config_create(path);
     
-    int numero_bloque = config_get_int_value(config_file, "TAMAÑO");
+    int tamanio = config_get_int_value(config_file, "TAMAÑO");
+    const int size = filesystem->block_size;
+    int cant_bloques = (tamanio + size - 1) / size;
 
-    sprintf(path, "%s/logical_blocks/%06d.dat", base_path, numero_bloque);
+    sprintf(path, "%s/logical_blocks/%06d.dat", base_path, cant_bloques);
     FILE* block_file = fopen(path, "wb");
     if (block_file) {
         fclose(block_file);
     } else {
         perror("Error creando archivo de bloque lógico");
     }
+    
+    // Obtener un bloque físico libre y crear un hard link
     char path_physical_block[512];
-    //TODO : Link with free block from bitmap
-    numero_bloque++;
-    config_set_value(config_file, "TAMAÑO", string_itoa(numero_bloque));
+    int nro_bloque_libre = bitmap_get_free_block(filesystem->bitmap);
+    sprintf(path_physical_block, "%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_libre);
+    link(path,path_physical_block);
+    
+    // Agregar el bloque a la lista de metadata.config
+    char* nuevo_bloque_str = string_itoa(nro_bloque_libre);
+    config_aux_add_value(config_file, "BLOCKS", nuevo_bloque_str);
+
+    // Actualizar TAMAÑO
+    int tamanio_actual = tamanio + size;
+    config_set_value(config_file, "TAMAÑO", string_itoa(tamanio_actual));
+
     config_save(config_file);
     config_destroy(config_file);
     
@@ -263,25 +260,26 @@ void create_tag(const char* base_path, const char* tag) {
     fclose(meta);
 }
 
-void create_file(const char* mount_point, const char* file, const char* tag) {
+void create_file(const char* file_path, const char* file, const char* tag) {
     char path[512];
-    sprintf(path, "%s/files/%s", mount_point, file);
+    sprintf(path, "%s/%s", file_path, file);
     mkdir(path, 0777);
 
     create_tag(path, tag);
 }
 
-void formatear_disco(const char* physical_blocks_path) {
-    mkdir(physical_blocks_path, 0777);
+void formatear_disco(fs_t* filesystem) {
 
-    for (int i = 0; i < num_blocks; i++) {
+    mkdir(filesystem->paths.pysical_blocks_path, 0777);
+
+    for (int i = 0; i < filesystem->num_blocks; i++) {
         char block_filename[512];
-        sprintf(block_filename, "%s/block%04d.dat", physical_blocks_path, i);
+        sprintf(block_filename, "%s/block%04d.dat", filesystem->paths.pysical_blocks_path, i);
         FILE* block_file = fopen(block_filename, "wb");
         if (block_file) {
             // Inicializar el bloque con ceros
-            char* empty_block = calloc(1, block_size);
-            fwrite(empty_block, 1, block_size, block_file);
+            char* empty_block = calloc(1, filesystem->block_size);
+            fwrite(empty_block, 1, filesystem->block_size, block_file);
             free(empty_block);
             fclose(block_file);
         } else {
@@ -290,41 +288,35 @@ void formatear_disco(const char* physical_blocks_path) {
     }
 }
 
-void init_mount_point(const char* mount_point){
+void create_mount_point(fs_t* filesystem){
 
-    if (!existe_dir(mount_point)) {
+    if (!existe_dir(filesystem->paths.mount_point)) {
         return;
     }
     
     // Crear directorio mount_point
-    mkdir(mount_point, 0777);
+    mkdir(filesystem->paths.mount_point, 0777);
 
     // Crear physical_blocks/
-    char* path = string_from_format("%s/physical_blocks", mount_point);
-    formatear_disco(path); // Llamada a la función de formateo del disco
-    free(path);
+    formatear_disco(filesystem); // Llamada a la función de formateo del disco
 
     // Crear files/
-    path = string_from_format("%s/files", mount_point);
-    mkdir(path, 0777);
-    free(path);
+    mkdir(filesystem->paths.files_path, 0777);
     
-    // Crear Archivo initial_file
-    create_file(mount_point, "initial_file", "BASE");
-    path = string_from_format("%s/files/%s/%s", mount_point, "initial_file", "BASE");
-    create_logical_blocks_dir(path);
-    free(path);
-
     // Crear bitmap.bin
-    path = string_from_format("%s/bitmap.bin", mount_point);
-    init_bitmap(path);
+    filesystem->bitmap = init_bitmap(filesystem->paths.bitmap_path, filesystem->num_blocks);
+
+    // Crear Archivo initial_file
+    create_file(filesystem->paths.files_path, "initial_file", "BASE");
+    char* path = string_from_format("%s/%s/%s", filesystem->paths.files_path, "initial_file", "BASE");
+    create_logical_blocks_dir(filesystem, path);
     free(path);
 
-
+    //TODO : COMMIT <initial_file>:<BASE>
+    
+    
     // Crear blocks_hash_index.config
-    path = string_from_format("%s/blocks_hash_index.config", mount_point);
-    FILE* index = fopen(path, "w");
+    FILE* index = fopen(filesystem->paths.blocks_hash_index_path, "w");
     fclose(index);
-    free(path);
-}
 
+}

@@ -15,6 +15,10 @@
 
 #include <commons/string.h>
 #include <commons/config.h>
+#include "bitmap.h"
+
+#include "utils/config_aux.h"
+
 typedef struct paths{
     char* mount_point;
     char* superblock_path;
@@ -24,24 +28,24 @@ typedef struct paths{
     char* blocks_hash_index_path;
 } paths_t;
 
-extern paths_t paths;
-
-extern int fs_size;
-extern int block_size;
-extern int num_blocks;
+typedef struct filesystem{
+    paths_t paths;
+    int fs_size;
+    int block_size;
+    int num_blocks;
+    t_bitmap* bitmap;
+} fs_t;
 
 extern t_logger * logger;
 extern t_config * config;
 
-void init_bitmap(const char* bitmap_path);
+fs_t* fs_init(char* mount_point, bool fresh_start);
 
-bool fs_init(const char* mount_point, bool fresh_start);
-
-void fresh_start_fs(const char* mount_point);
+void fresh_start_fs(fs_t* filesystem);
 
 bool existe_dir(const char* path);
 
-void init_mount_point(const char* mount_point);
+void create_mount_point(fs_t* filesystem);
 
 void create_tag(const char* base_path, const char* tag);
 
@@ -57,6 +61,6 @@ void borrar_files_dir(const char* base_path);
 
 void borrar_physical_blocks_dir(const char* base_path);
 
-void delete_recursive_mount(const char* mount_point);
+void delete_recursive_mount(fs_t* filesystem);
 
 #endif /* FS_H_ */

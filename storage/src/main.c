@@ -6,11 +6,7 @@
 static char* build_mount_point(const char* relative_path);
 static bool starts_with(const char* text, const char* prefix);
 
-paths_t paths;
-
-int fs_size;
-int block_size;
-int num_blocks;
+fs_t* filesystem;
 
 t_logger * logger;
 t_config * config;
@@ -23,12 +19,22 @@ int main(int argc, char* argv[]) {
         abort();
     }
 
+
+
+    char* relative_path = config_get_string_value(config, "PUNTO_MONTAJE");
+    char* mount_path = build_mount_point(relative_path);
+    if (mount_path == NULL) {
+        loggear_error(logger, "No se pudo determinar el punto de montaje absoluto");
+        return false;
+    }
+
     /**
      * Se debe inicializar el FS aquí
      */
     const char* fresh_start = config_get_string_value(config, "FRESH_START");
 
-    if(!fs_init(paths.mount_point,fresh_start)){
+
+    if(!fs_init(mount_path,fresh_start)){
         liberar_recursos();
         abort();
     }
@@ -43,7 +49,6 @@ int main(int argc, char* argv[]) {
         abort();
     }
 
-    server_fd = server_fd;
 
     loggear_info(logger, "Storage escuchando en puerto %s", puerto_escucha);
 
@@ -117,23 +122,6 @@ bool inicializar(int argc, char* argv[]) {
         return false;
     }
     
-    char* relative_path = config_get_string_value(config, "PUNTO_MONTAJE");
-    paths.mount_point = build_mount_point(relative_path);
-    if (paths.mount_point == NULL) {
-        loggear_error(logger, "No se pudo determinar el punto de montaje absoluto");
-        return false;
-    }
-
-    paths.superblock_path = string_from_format("%s/superblock.config", paths.mount_point);
-    paths.files_path = string_from_format("%s/files", paths.mount_point);
-    paths.pysical_blocks_path = string_from_format("%s/physical_blocks", paths.mount_point);
-    paths.bitmap_path = string_from_format("%s/bitmap.bin", paths.mount_point);
-    paths.blocks_hash_index_path = string_from_format("%s/blocks_hash_index.config", paths.mount_point);    
-
-    loggear_info(logger, "Mount path. %s", paths.mount_point);
-    loggear_info(logger, "Superblock path. %s", paths.superblock_path);
-    // server_fd = -1;
-    // pthread_mutex_init(&mutex_archivos, NULL);
 
     return true;
 }
