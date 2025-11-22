@@ -1,6 +1,20 @@
 #include "fs.h"
+#include <utils/hash_file.h>
+#include <utils/string_aux.h>
 
-//static void crear_file_tag(char* base_path, char* file, char* tag);
+/**
+ * @brief Extrae el número de bloque desde su nombre de archivo.
+ * 
+ * @param block_filename El nombre del archivo (ej. "block0042.dat").
+ * @return El número de bloque como un entero (ej. 42), o -1 si el formato es incorrecto.
+ */
+static int get_block_number_from_name(const char* block_filename) {
+    int block_number;
+    if (sscanf(block_filename, "block%d.dat", &block_number) == 1) {
+        return block_number;
+    }
+    return -1; 
+}
 
 fs_t* fs_init(char* mount_path, bool fresh_start) {
     
@@ -28,6 +42,8 @@ fs_t* fs_init(char* mount_path, bool fresh_start) {
     filesystem->block_size = config_get_int_value(config_sb, "BLOCK_SIZE");
     filesystem->num_blocks = filesystem->fs_size / filesystem->block_size;
     filesystem->bitmap = NULL;
+    filesystem->files = list_create();
+    pthread_mutex_init(&filesystem->mutex_disco_fisico, NULL);
 
     config_destroy(config_sb);
 
@@ -71,15 +87,15 @@ void borrar_logical_dir(const char* base_path) {
     if (!dir) return;
 
     struct dirent* entry;
-    char fullpath[512];
 
     while ((entry = readdir(dir)) != NULL) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
             continue;
 
-        snprintf(fullpath, sizeof(fullpath), "%s/%s", base_path, entry->d_name);
+        char* fullpath = string_format_new("%s/%s", base_path, entry->d_name);
         unlink(fullpath);  // Borra el bloque lógico (hard link)
         printf("  Eliminado bloque lógico: %s\n", fullpath);
+        free(fullpath);
     }
 
     closedir(dir);
@@ -90,12 +106,12 @@ void borrar_logical_dir(const char* base_path) {
 void borrar_tag(const char* base_path) {
     
     // 1. Borrar logical_blocks/
-    char path[512];
-    snprintf(path, sizeof(path), "%s/logical_blocks", base_path);
+    char* path = string_format_new("%s/logical_blocks", base_path);
     borrar_logical_dir(path);
+    free(path);
 
     // 2. Borrar metadata.config
-    snprintf(path, sizeof(path), "/%s/metadata.config", base_path);
+    path = string_format_new("%s/metadata.config", base_path);
     unlink(path);
     printf("  Eliminado metadata: %s\n", path);
 
@@ -114,11 +130,11 @@ void borrar_file(const char* base_path) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
             continue;
         
-        char path[512];
-        snprintf(path, sizeof(path), "%s/%s", base_path, entry->d_name);
+        char* path = string_format_new("%s/%s", base_path, entry->d_name);
 
         // Cada entrada dentro del File es un Tag
         borrar_tag(path);
+        free(path);
     }
 
     closedir(dir);
@@ -135,10 +151,10 @@ void borrar_files_dir(const char* base_path) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
             continue;
 
-        char path[512];
-        snprintf(path, sizeof(path), "%s/%s", base_path, entry->d_name);
+        char* path = string_format_new("%s/%s", base_path, entry->d_name);
 
         borrar_file(path);
+        free(path);
     }
 
     closedir(dir);
@@ -158,15 +174,15 @@ void borrar_physical_blocks_dir(const char* base_path) {
     }
 
     struct dirent* entry;
-    char fullpath[512];
 
     while ((entry = readdir(dir)) != NULL) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
             continue;
 
-        snprintf(fullpath, sizeof(fullpath), "%s/%s",base_path, entry->d_name);
+        char* fullpath = string_format_new("%s/%s", base_path, entry->d_name);
         if (unlink(fullpath) != 0)
             perror("Error eliminando bloque físico");
+        free(fullpath);
     }
 
     closedir(dir);
@@ -207,28 +223,38 @@ void delete_recursive_mount(fs_t* filesystem) {
 }
 
 //_______________________________________CREADO_______________________________________//
-void create_logical_blocks_dir(fs_t* filesystem, const char* base_path) {
-    char path[512];
-    sprintf(path, "%s/metadata.config", base_path);
-    t_config* config_file = config_create(path);
+void create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name) {
+    char* tag_path = string_format_new("%s/%s/%s", filesystem->paths.files_path, file_name, tag_name);
+    char* metadata_path = string_format_new("%s/metadata.config", tag_path);
+    char* logical_block_path;
+    
+    t_tag* tag = _file_get_tag(_fs_get_file(filesystem, file_name), tag_name);
+
+    if (tag == NULL)
+    {
+        perror("Error: Tag no encontrada al crear bloques lógicos");
+        return;
+    }
+
+    t_config* config_file = config_create(metadata_path);
     
     int tamanio = config_get_int_value(config_file, "TAMAÑO");
     const int size = filesystem->block_size;
     int cant_bloques = (tamanio + size - 1) / size;
 
-    sprintf(path, "%s/logical_blocks/%06d.dat", base_path, cant_bloques);
-    FILE* block_file = fopen(path, "wb");
+    logical_block_path = string_format_new("%s/logical_blocks/%06d.dat", tag_path, cant_bloques);
+    FILE* block_file = fopen(logical_block_path, "wb");
     if (block_file) {
         fclose(block_file);
     } else {
         perror("Error creando archivo de bloque lógico");
     }
-    
+    _tag_add_block(tag, logical_block_path);
+
     // Obtener un bloque físico libre y crear un hard link
-    char path_physical_block[512];
     int nro_bloque_libre = bitmap_get_free_block(filesystem->bitmap);
-    sprintf(path_physical_block, "%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_libre);
-    link(path,path_physical_block);
+    char* path_physical_block = string_format_new("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_libre);
+    link(logical_block_path,path_physical_block);
     
     // Agregar el bloque a la lista de metadata.config
     char* nuevo_bloque_str = string_itoa(nro_bloque_libre);
@@ -240,32 +266,11 @@ void create_logical_blocks_dir(fs_t* filesystem, const char* base_path) {
 
     config_save(config_file);
     config_destroy(config_file);
-    
-}
 
-void create_tag(const char* base_path, const char* tag) {
-    char path[512];
-    // Crear directorio del Tag
-    sprintf(path, "%s/%s", base_path, tag);
-    mkdir(path, 0777);
-
-    // Crear logical_blocks/
-    sprintf(path, "%s/%s/logical_blocks", base_path, tag);
-    mkdir(path, 0777);
-
-    // Crear metadata.config
-    sprintf(path, "%s/%s/metadata.config", base_path, tag);
-    FILE* meta = fopen(path, "w");
-    fprintf(meta, "TAMAÑO=0\nBLOCKS=[]\nESTADO=WORK_IN_PROGRESS\n");
-    fclose(meta);
-}
-
-void create_file(const char* file_path, const char* file, const char* tag) {
-    char path[512];
-    sprintf(path, "%s/%s", file_path, file);
-    mkdir(path, 0777);
-
-    create_tag(path, tag);
+    free(tag_path);
+    free(metadata_path);
+    free(logical_block_path);
+    free(path_physical_block);
 }
 
 void formatear_disco(fs_t* filesystem) {
@@ -273,8 +278,7 @@ void formatear_disco(fs_t* filesystem) {
     mkdir(filesystem->paths.pysical_blocks_path, 0777);
 
     for (int i = 0; i < filesystem->num_blocks; i++) {
-        char block_filename[512];
-        sprintf(block_filename, "%s/block%04d.dat", filesystem->paths.pysical_blocks_path, i);
+        char* block_filename = string_format_new("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, i);
         FILE* block_file = fopen(block_filename, "wb");
         if (block_file) {
             // Inicializar el bloque con ceros
@@ -285,6 +289,7 @@ void formatear_disco(fs_t* filesystem) {
         } else {
             perror("Error creando archivo de bloque físico");
         }
+        free(block_filename);
     }
 }
 
@@ -306,17 +311,200 @@ void create_mount_point(fs_t* filesystem){
     // Crear bitmap.bin
     filesystem->bitmap = init_bitmap(filesystem->paths.bitmap_path, filesystem->num_blocks);
 
-    // Crear Archivo initial_file
-    create_file(filesystem->paths.files_path, "initial_file", "BASE");
-    char* path = string_from_format("%s/%s/%s", filesystem->paths.files_path, "initial_file", "BASE");
-    create_logical_blocks_dir(filesystem, path);
-    free(path);
-
-    //TODO : COMMIT <initial_file>:<BASE>
-    
-    
     // Crear blocks_hash_index.config
     FILE* index = fopen(filesystem->paths.blocks_hash_index_path, "w");
     fclose(index);
 
+    // Crear Archivo initial_file
+    t_file* file = create_file(filesystem->paths.files_path, "initial_file", "BASE");
+    _fs_add_file(filesystem, file);
+    create_logical_blocks_dir(filesystem, "initial_file", "BASE");
+    commit(filesystem, "initial_file", "BASE");
+
+}
+
+
+//_______________________________________TAG_______________________________________//
+
+void _delete_tag(t_tag* tag) {
+    free(tag->name);
+    pthread_mutex_destroy(&tag->mutex);
+    free(tag);
+}
+
+t_tag* _create_tag(char* name) {
+    t_tag* tag = malloc(sizeof(t_tag));
+    tag->name = strdup(name);
+    pthread_mutex_init(&tag->mutex, NULL);
+    tag->bloques_asignados = 0;
+    tag->bloques_logicos = list_create();
+    return tag;
+}
+
+t_tag* create_tag(const char* base_path, const char* tag) {
+    char* path;
+
+    // Crear directorio del Tag
+    path = string_format_new("%s/%s", base_path, tag);
+    mkdir(path, 0777);
+
+    // Crear logical_blocks/
+    char* logical_blocks_path = string_format_new("%s/logical_blocks", path);
+    mkdir(logical_blocks_path, 0777);
+    free(logical_blocks_path);
+
+    // Crear metadata.config
+    char* metadata_path = string_format_new("%s/metadata.config", path);
+    FILE* meta = fopen(metadata_path, "w");
+    if (meta) {
+        fprintf(meta, "TAMAÑO=0\nBLOCKS=[]\nESTADO=WORK_IN_PROGRESS\n");
+        fclose(meta);
+    }
+    free(metadata_path);
+    free(path);
+
+    return _create_tag((char*)tag);
+}
+
+void _tag_add_block(t_tag* tag,const char* path){
+    list_add(tag->bloques_logicos, strdup(path));
+}
+
+//_______________________________________CREADO_______________________________________//
+
+
+t_file* create_file(const char* file_path, const char* file_name, const char* tag_name) {
+    char* path = string_format_new("%s/%s", file_path, file_name);
+    if (!path) return NULL;
+    mkdir(path, 0777);
+
+    t_tag* tag = create_tag(path, tag_name);
+    t_file* file = _create_file((char*)file_name);
+    file_add_tag(file, tag);
+    free(path);
+    return file;
+}
+
+t_file* _create_file(char* name) {
+    t_file* file = malloc(sizeof(t_file));
+    file->name = strdup(name);
+    file->tags = list_create();
+    return file;
+}
+
+void file_add_tag(t_file* file, t_tag* tag) {
+    list_add(file->tags, tag);
+}
+
+
+//_______________________________________FUNCIONES_______________________________________//
+
+t_tag* _file_get_tag(t_file* file, const char* tag_name) {
+    bool match_tag(void* t) {
+        t_tag* tag = (t_tag*)t;
+        return strcmp(tag->name, tag_name) == 0;
+    }
+
+    return list_find(file->tags, match_tag);
+}
+
+t_file* _fs_get_file(fs_t* filesystem, const char* file_name) {
+    bool match_file(void* f) {
+        t_file* file = (t_file*)f;
+        return strcmp(file->name, file_name) == 0;
+    }
+
+    return list_find(filesystem->files, match_file);
+}
+
+void _fs_add_file(fs_t* filesystem, t_file* file) {
+    list_add(filesystem->files, file);
+}
+
+void commit(fs_t* filesystem, const char* file_name, const char* tag_name){
+
+    t_file* file = _fs_get_file(filesystem, file_name);
+
+    if (file == NULL)
+    {
+        loggear_error(logger, "El archivo %s no existe en el sistema.", file_name);
+        return;
+    }
+
+    t_tag* tag = _file_get_tag(file, tag_name);
+
+    if (tag == NULL)
+    {
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        return;
+    }
+
+    char* path_config = string_format_new("%s/%s/%s/metadata.config", filesystem->paths.files_path, file_name, tag_name);
+    if (!path_config) return;
+
+    pthread_mutex_lock(&tag->mutex);
+    pthread_mutex_lock(&filesystem->mutex_disco_fisico);
+
+    t_config* config_file = config_create(path_config);
+    t_config* hashes = config_create(filesystem->paths.blocks_hash_index_path);
+
+    int tam = list_size(tag->bloques_logicos);
+    for (size_t i = 0; i < tam; i++)
+    {
+        char* bloque_logico = list_get(tag->bloques_logicos, i);
+        char* hash = hash_file_md5(bloque_logico);
+
+        // Obtenemos el número del bloque físico que estaba siendo usado.
+        char* nro_bloque_fisico = config_aux_get_value_at(config_file, "BLOCKS", i);
+        
+        char* bloque_fisico_coincidente = config_get_string_value(hashes, hash);
+
+        if (bloque_fisico_coincidente == NULL){
+        
+            char* nombre_bloque_fisico = string_format_new("block%04d.dat", atoi(nro_bloque_fisico));
+ 
+            config_set_value(hashes, hash, nombre_bloque_fisico);
+            free(nombre_bloque_fisico);
+        } else {
+            int nro_bloque_fisico_viejo = atoi(nro_bloque_fisico);
+
+            struct stat file_stat;
+
+            if (stat(bloque_logico, &file_stat) == -1) {
+                loggear_error(logger, "No se pudo obtener stat de %s", bloque_logico);
+                // Aunque no se pudo hacer stat, intentamos desvincularlo de todas formas.
+                unlink(bloque_logico);
+                return;
+            }
+            
+            unlink(bloque_logico);
+
+            // Si era el último link, liberar el bloque físico en el bitmap.
+            if (file_stat.st_nlink == 1) {
+                bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico_viejo);
+            }
+            
+            // Creamos el nuevo hard link al bloque físico ya existente (deduplicación).
+            char* path_fisico = string_format_new("%s/%s", filesystem->paths.pysical_blocks_path, bloque_fisico_coincidente);
+            link(bloque_logico, path_fisico);
+            free(path_fisico);
+            
+            int nro_bloque = get_block_number_from_name(bloque_fisico_coincidente);
+            config_aux_replace_value_at(config_file, "BLOCKS", i, string_itoa(nro_bloque));
+        }
+
+        free(hash);
+    }
+    
+    config_set_value(config_file, "ESTADO", "COMMITTED");
+
+    config_save(config_file);
+    config_save(hashes);
+    config_destroy(config_file);
+    config_destroy(hashes);
+    free(path_config);
+
+    pthread_mutex_unlock(&tag->mutex);
+    pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+    
 }

@@ -44,15 +44,12 @@ static t_list* get_config_list(t_config* config, char* key) {
 
 bool config_aux_add_value(t_config* config, char* key, char* value) {
     t_list* values = get_config_list(config, key);
-    bool exists = false;
 
-    for (int i = 0; i < list_size(values); i++) {
-        if (strcmp(list_get(values, i), value) == 0) {
-            exists = true;
-            break;
-        }
-    }
+    bool string_equals(void* element) {
+        return strcmp(element, value) == 0;
+    };
 
+    bool exists = list_any_satisfy(values, string_equals);
     if (!exists) {
         list_add(values, string_duplicate(value));
         char* serialized = serialize_list_as_array(values);
@@ -66,24 +63,64 @@ bool config_aux_add_value(t_config* config, char* key, char* value) {
 
 bool config_aux_remove_value(t_config* config, char* key, char* value) {
     t_list* values = get_config_list(config, key);
-    bool removed = false;
+    int initial_count = list_size(values);
 
-    for (int i = 0; i < list_size(values); i++) {
-        char* current = list_get(values, i);
-        if (strcmp(current, value) == 0) {
-            char* removed_value = list_remove(values, i);
-            free(removed_value);
-            removed = true;
-            break;
-        }
-    }
+    bool string_equals(void* element) {
+        return strcmp(element, value) == 0;
+    };
 
+    list_remove_and_destroy_by_condition(values, string_equals, free);
+
+    bool removed = initial_count > list_size(values);
     if (removed) {
         char* serialized = serialize_list_as_array(values);
         config_set_value(config, (char*) key, serialized);
         free(serialized);
     }
+    list_destroy_and_destroy_elements(values, free);
+    return removed;
+}
+
+char* config_aux_get_value_at(t_config* config, char* key, int position) {
+    t_list* values = get_config_list(config, key);
+    char* value = NULL;
+
+    if (position >= 0 && position < list_size(values)) {
+        value = string_duplicate(list_get(values, position));
+    }
+
+    list_destroy_and_destroy_elements(values, free);
+    return value;
+}
+
+bool config_aux_remove_value_at(t_config* config, char* key, int position) {
+    t_list* values = get_config_list(config, key);
+    bool removed = false;
+
+    if (position >= 0 && position < list_size(values)) {
+        list_remove_and_destroy_element(values, position, free);
+        char* serialized = serialize_list_as_array(values);
+        config_set_value(config, key, serialized);
+        free(serialized);
+        removed = true;
+    }
 
     list_destroy_and_destroy_elements(values, free);
     return removed;
+}
+
+bool config_aux_replace_value_at(t_config* config, char* key, int position, char* new_value) {
+    t_list* values = get_config_list(config, key);
+    bool replaced = false;
+
+    if (position >= 0 && position < list_size(values)) {
+        list_replace_and_destroy_element(values, position, string_duplicate(new_value), free);
+        char* serialized = serialize_list_as_array(values);
+        config_set_value(config, key, serialized);
+        free(serialized);
+        replaced = true;
+    }
+
+    list_destroy_and_destroy_elements(values, free);
+    return replaced;
 }

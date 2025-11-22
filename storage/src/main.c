@@ -33,8 +33,9 @@ int main(int argc, char* argv[]) {
      */
     const char* fresh_start = config_get_string_value(config, "FRESH_START");
 
+    filesystem = fs_init(mount_path,fresh_start);
 
-    if(!fs_init(mount_path,fresh_start)){
+    if(filesystem == NULL){
         liberar_recursos();
         abort();
     }

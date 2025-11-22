@@ -13,8 +13,11 @@
 #include <dirent.h>
 #include <unistd.h>
 
+#include <pthread.h>
+
 #include <commons/string.h>
 #include <commons/config.h>
+#include <commons/collections/list.h>
 #include "bitmap.h"
 
 #include "utils/config_aux.h"
@@ -28,39 +31,98 @@ typedef struct paths{
     char* blocks_hash_index_path;
 } paths_t;
 
+typedef struct file{
+    char* name;
+    t_list* tags;
+} t_file;
+
+typedef struct tag{
+    char* name;
+    int bloques_asignados;
+    t_list* bloques_logicos; // Lista de char* (paths de bloques lógicos)
+    pthread_mutex_t mutex;
+} t_tag;
+
 typedef struct filesystem{
     paths_t paths;
     int fs_size;
     int block_size;
     int num_blocks;
     t_bitmap* bitmap;
+    pthread_mutex_t mutex_disco_fisico;
+    t_list* files;
 } fs_t;
 
 extern t_logger * logger;
 extern t_config * config;
+#include "fs.h"
 
-fs_t* fs_init(char* mount_point, bool fresh_start);
+//static void crear_file_tag(char* base_path, char* file, char* tag);
 
-void fresh_start_fs(fs_t* filesystem);
+fs_t* fs_init(char* mount_path, bool fresh_start);
+
+void fresh_start_fs(fs_t * filesystem);
 
 bool existe_dir(const char* path);
 
-void create_mount_point(fs_t* filesystem);
 
-void create_tag(const char* base_path, const char* tag);
-
-void create_file(const char* mount_point, const char* file, const char* tag);
+//_______________________________________BORRADO_______________________________________//
+/**  Estructura del Directorio de Files
+ * borrar_files_dir()        // Borra todo /files/
+ *  ├── borrar_file()        // Borra un File (ej. MATERIAS)
+ *  │    ├── borrar_tag()    // Borra un Tag (ej. BASE)
+ *  │    │    ├── borrar_logical_dir() // Borra logical_blocks y sus archivos
+ *  │    │    └── borrar_metadata()
+ *  │    └── rmdir(Tag)
+ *  └── rmdir(File)
+ */
 
 void borrar_logical_dir(const char* base_path);
 
 void borrar_tag(const char* base_path);
-
 void borrar_file(const char* base_path);
-
 void borrar_files_dir(const char* base_path);
+/**
+ * physical_blocks/
+*/
 
 void borrar_physical_blocks_dir(const char* base_path);
 
+/** Estructura del Storage
+ * storage/
+ * ├── superblock.config
+ * ├── bitmap.bin
+ * ├── blocks_hash_index.config
+ * ├── physical_blocks/             -> borrar_physical_blocks_dir()
+ * └── files/                       -> borrar_files_dir()
+*/
+
 void delete_recursive_mount(fs_t* filesystem);
+
+//_______________________________________CREADO_______________________________________//
+void create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name);
+void formatear_disco(fs_t* filesystem);
+void create_mount_point(fs_t* filesystem);
+
+//_______________________________________TAG_______________________________________//
+
+void _delete_tag(t_tag* tag);
+t_tag* _create_tag(char* name);
+t_tag* create_tag(const char* base_path, const char* tag);
+void _tag_add_block(t_tag* tag,const char* path);
+
+//_______________________________________CREADO_______________________________________//
+
+
+t_file* create_file(const char* file_path, const char* file, const char* tag);
+t_file* _create_file(char* name);
+void file_add_tag(t_file* file, t_tag* tag);
+
+
+//_______________________________________FUNCIONES_______________________________________//
+t_tag* _file_get_tag(t_file* file, const char* tag_name);
+t_file* _fs_get_file(fs_t* filesystem, const char* file_name);
+void _fs_add_file(fs_t* filesystem, t_file* file);
+void commit(fs_t* filesystem, const char* file_name, const char* tag_name);
 
 #endif /* FS_H_ */
