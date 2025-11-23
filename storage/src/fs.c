@@ -32,7 +32,7 @@ fs_t* fs_init(char* mount_path, bool fresh_start) {
 
     if (config_sb == NULL) {
         // No existe superblock.config, no se puede inicializar FS
-        return false;
+        return NULL;
     }
 
     fs_t* filesystem = malloc(sizeof(fs_t));
@@ -46,20 +46,113 @@ fs_t* fs_init(char* mount_path, bool fresh_start) {
 
     config_destroy(config_sb);
 
+    bool start_ok;
     if (fresh_start) {
-        fresh_start_fs(filesystem);
+        start_ok = fresh_start_fs(filesystem);
     } else {
-        //start_fs(filesystem);
+        start_ok = start_fs(filesystem);
+    }
+
+    if (!start_ok) {
+        free(filesystem);
+        return NULL;
     }
 
     return filesystem;
 }
 
-void fresh_start_fs(fs_t * filesystem) {
+bool fresh_start_fs(fs_t * filesystem) {
     delete_recursive_mount(filesystem);
 
     create_mount_point(filesystem);
+
+    return true;
 }
+
+bool start_fs(fs_t * filesystem){
+    // --- 1. Verificaciones Preliminares ---
+    // Se asegura de que la estructura de directorios base y el archivo del bitmap existan.
+    // Si alguno falta, no se puede continuar porque el FS está corrupto o incompleto.
+    if (!existe_dir(filesystem->paths.mount_point)) return false;
+    if (!existe_dir(filesystem->paths.pysical_blocks_path)) return false;
+    if (!existe_dir(filesystem->paths.files_path)) return false;
+    if (!existe_archivo(filesystem->paths.bitmap_path)) return false;
+
+    // --- 2. Carga del Bitmap ---
+    // Lee el archivo 'bitmap.bin' del disco y carga su contenido en la estructura
+    // en memoria 'filesystem->bitmap'.
+    filesystem->bitmap = create_bitmap(filesystem->paths.bitmap_path, filesystem->num_blocks);
+    if (filesystem->bitmap == NULL) return false;
+
+    // --- 3. Mapeo de la Estructura Lógica (Files y Tags) ---
+    // Se recorre el directorio 'files/' para reconstruir la lista de 't_file' en memoria.
+    DIR* dir_files = opendir(filesystem->paths.files_path);
+    if (!dir_files) return false;
+
+    struct dirent* entry;
+    // Itera sobre cada entrada en el directorio 'files/'. Cada subdirectorio es un 'File'.
+    while ((entry = readdir(dir_files)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)
+            continue;
+
+        // --- 3.1. Procesar un 'File' ---
+        // Crea la ruta completa al directorio del File (ej: ".../mount/files/arch1").
+        char* file_path = string_from_format("%s/%s", filesystem->paths.files_path, entry->d_name);
+        // Crea la estructura en memoria 't_file' para este File.
+        t_file* file = _create_file(entry->d_name);
+
+        // Abre el directorio del File para leer sus Tags.
+        DIR* dir_file = opendir(file_path);
+        if (!dir_file) {
+            free(file_path);
+            continue;
+        }
+
+        // Itera sobre cada entrada en el directorio del File. Cada subdirectorio es un 'Tag'.
+        struct dirent* tag_entry;
+        while ((tag_entry = readdir(dir_file)) != NULL) {
+            if (strcmp(tag_entry->d_name, ".") == 0 || strcmp(tag_entry->d_name, "..") == 0)
+                continue;
+
+            // --- 3.2. Procesar un 'Tag' ---
+            // Crea la ruta completa al directorio del Tag (ej: ".../files/arch1/tag_1").
+            char* tag_path = string_from_format("%s/%s", file_path, tag_entry->d_name);
+            // Crea la estructura en memoria 't_tag' para este Tag.
+            t_tag* tag = _create_tag(tag_entry->d_name);
+
+            // --- 3.3. Cargar Bloques Lógicos del Tag ---
+            // Lee el 'metadata.config' de este Tag para reconstruir su lista de bloques lógicos.
+            char* metadata_path = string_from_format("%s/metadata.config", tag_path);
+            t_config* config_tag = config_create(metadata_path);
+            if (config_tag) {
+                // Obtiene la cantidad de bloques para saber cuántos archivos de bloques lógicos buscar.
+                int blocks_count = config_get_int_value(config_tag, "TAMAÑO") / filesystem->block_size;
+                for (int i = 0; i < blocks_count; i++) {
+                    // Reconstruye la ruta a cada archivo de bloque lógico (ej: ".../logical_blocks/000000.dat").
+                    char* block_logical_path = string_from_format("%s/logical_blocks/%06d.dat", tag_path, i);
+                    // Agrega la ruta a la lista en memoria 'tag->bloques_logicos'.
+                    list_add(tag->bloques_logicos, block_logical_path);
+                }
+                config_destroy(config_tag);
+            }
+            free(metadata_path);
+            // Asocia el Tag recién cargado con su File correspondiente.
+            list_add(file->tags, tag);
+            free(tag_path);
+        }
+        closedir(dir_file);
+
+        // Agrega el File (con todos sus Tags ya cargados) a la lista principal del filesystem.
+        _fs_add_file(filesystem, file);
+        free(file_path);
+    }
+    closedir(dir_files);
+
+    // --- 4. Finalización Exitosa ---
+    // Si todo salió bien, devuelve TRUE.
+    return true;
+}
+
 
 bool existe_dir(const char* path) {
     struct stat st;
@@ -67,6 +160,14 @@ bool existe_dir(const char* path) {
         return false;
     }
     return S_ISDIR(st.st_mode);
+}
+
+bool existe_archivo(const char* path) {
+    struct stat st;
+    if (stat(path, &st) == -1) {
+        return false;
+    }
+    return S_ISREG(st.st_mode);
 }
 
 

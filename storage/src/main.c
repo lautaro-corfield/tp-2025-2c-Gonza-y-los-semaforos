@@ -31,7 +31,8 @@ int main(int argc, char* argv[]) {
     /**
      * Se debe inicializar el FS aquí
      */
-    const char* fresh_start = config_get_string_value(config, "FRESH_START");
+    const char* fresh_start_val = config_get_string_value(config, "FRESH_START");
+    bool fresh_start = (strcmp(fresh_start_val, "TRUE") == 0);
 
     filesystem = fs_init(mount_path,fresh_start);
 
@@ -40,7 +41,6 @@ int main(int argc, char* argv[]) {
         abort();
     }
     
-
     char* puerto_escucha = config_get_string_value(config, KEY_PUERTO_ESCUCHA);
 
     int server_fd = iniciar_servidor(NULL, puerto_escucha);

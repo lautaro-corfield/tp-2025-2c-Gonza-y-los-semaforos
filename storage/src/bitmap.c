@@ -20,14 +20,20 @@ static bool _bitmap_persist(t_bitmap* bitmap) {
 
 
 t_bitmap* create_bitmap(const char* bitmap_path, int num_bits) {
+    // Nota: Esta función está diseñada para LEER un bitmap existente desde un archivo.
+    // No crea un archivo nuevo si no existe. Para eso está init_bitmap.
+
+    // 1. Calcular cuántos bytes se necesitan para almacenar 'num_bits'.
     int bitmap_bytes = (num_bits + 7) / 8;
 
+    // 2. Reservar memoria para la estructura administrativa del bitmap.
     t_bitmap* bitmap = malloc(sizeof(t_bitmap));
     if (!bitmap) {
         perror("No se pudo reservar memoria para el bitmap");
         return NULL;
     }
 
+    // 3. Guardar la cantidad de bits y una copia del path del archivo.
     bitmap->cantidad_bits = num_bits;
     bitmap->path = strdup(bitmap_path);
     if (!bitmap->path) {
@@ -36,6 +42,8 @@ t_bitmap* create_bitmap(const char* bitmap_path, int num_bits) {
         return NULL;
     }
 
+    // 4. Reservar la memoria para el buffer que contendrá los bits leídos del disco.
+    // Se usa calloc para que la memoria inicie en ceros.
     bitmap->buffer = calloc(1, bitmap_bytes);
     if (!bitmap->buffer) {
         perror("No se pudo reservar el buffer del bitmap");
@@ -44,8 +52,11 @@ t_bitmap* create_bitmap(const char* bitmap_path, int num_bits) {
         return NULL;
     }
 
+    // 5. Intentar abrir el archivo del bitmap en modo "lectura binaria" (rb).
     FILE* f = fopen(bitmap_path, "rb");
     if (!f) {
+        // ESCENARIO: El archivo NO existe o no se puede leer.
+        // fopen devuelve NULL. Se limpia todo y se retorna error.
         perror("No se pudo abrir el bitmap para lectura");
         free(bitmap->buffer);
         free(bitmap->path);
@@ -53,12 +64,18 @@ t_bitmap* create_bitmap(const char* bitmap_path, int num_bits) {
         return NULL;
     }
 
+    // ESCENARIO: El archivo SÍ existe.
+    // 6. Leer el contenido del archivo y volcarlo en nuestro buffer en memoria.
     size_t read_bytes = fread(bitmap->buffer, 1, bitmap_bytes, f);
     fclose(f);
     if (read_bytes < bitmap_bytes) {
+        // Caso especial: el archivo en disco era más pequeño de lo esperado.
+        // Rellenamos el resto del buffer con ceros para evitar datos basura.
         memset((char*)bitmap->buffer + read_bytes, 0, bitmap_bytes - read_bytes);
     }
 
+    // 7. Crear la estructura t_bitarray de las commons.
+    // Importante: esta función "envuelve" el buffer existente, no crea una copia.
     bitmap->bitarray = bitarray_create_with_mode(bitmap->buffer, bitmap_bytes, MSB_FIRST);
     if (!bitmap->bitarray) {
         perror("No se pudo crear el bitarray");
@@ -68,6 +85,7 @@ t_bitmap* create_bitmap(const char* bitmap_path, int num_bits) {
         return NULL;
     }
 
+    // 8. Devolver la estructura completa y lista para usar.
     return bitmap;
 }
 

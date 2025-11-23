@@ -55,15 +55,16 @@ typedef struct filesystem{
 
 extern t_logger * logger;
 extern t_config * config;
-#include "fs.h"
 
 //static void crear_file_tag(char* base_path, char* file, char* tag);
 
 fs_t* fs_init(char* mount_path, bool fresh_start);
 
-void fresh_start_fs(fs_t * filesystem);
+bool fresh_start_fs(fs_t * filesystem);
+bool start_fs(fs_t * filesystem);
 
 bool existe_dir(const char* path);
+bool existe_archivo(const char* path);
 
 
 //_______________________________________BORRADO_______________________________________//
