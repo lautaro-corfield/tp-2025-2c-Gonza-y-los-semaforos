@@ -101,9 +101,9 @@ void borrar_physical_blocks_dir(const char* base_path);
 void delete_recursive_mount(fs_t* filesystem);
 
 //_______________________________________CREADO_______________________________________//
-void create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name);
+bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name);
 void formatear_disco(fs_t* filesystem);
-void create_mount_point(fs_t* filesystem);
+bool create_mount_point(fs_t* filesystem);
 
 //_______________________________________TAG_______________________________________//
 
@@ -124,6 +124,6 @@ void file_add_tag(t_file* file, t_tag* tag);
 t_tag* _file_get_tag(t_file* file, const char* tag_name);
 t_file* _fs_get_file(fs_t* filesystem, const char* file_name);
 void _fs_add_file(fs_t* filesystem, t_file* file);
-void commit(fs_t* filesystem, const char* file_name, const char* tag_name);
+bool commit(fs_t* filesystem, const char* file_name, const char* tag_name);
 
 #endif /* FS_H_ */

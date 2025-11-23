@@ -64,9 +64,8 @@ fs_t* fs_init(char* mount_path, bool fresh_start) {
 bool fresh_start_fs(fs_t * filesystem) {
     delete_recursive_mount(filesystem);
 
-    create_mount_point(filesystem);
+    return create_mount_point(filesystem);
 
-    return true;
 }
 
 bool start_fs(fs_t * filesystem){
@@ -194,13 +193,13 @@ void borrar_logical_dir(const char* base_path) {
 
         char* fullpath = string_from_format("%s/%s", base_path, entry->d_name);
         unlink(fullpath);  // Borra el bloque lógico (hard link)
-        printf("  Eliminado bloque lógico: %s\n", fullpath);
+        loggear_info(logger, "Eliminado bloque lógico: %s", fullpath);
         free(fullpath);
     }
 
     closedir(dir);
     rmdir(base_path);
-    printf("Eliminado directorio de bloques: %s\n", base_path);
+    loggear_info(logger, "Directorio de bloques eliminado: %s", base_path);
 }
 
 void borrar_tag(const char* base_path) {
@@ -213,11 +212,13 @@ void borrar_tag(const char* base_path) {
     // 2. Borrar metadata.config
     path = string_from_format("%s/metadata.config", base_path);
     unlink(path);
-    printf("  Eliminado metadata: %s\n", path);
+    loggear_info(logger, "Metadata eliminada: %s", path);
+    free(path);
+
 
     // 3. Borrar directorio del Tag
     rmdir(base_path);
-    printf("Eliminado Tag: %s\n", base_path);
+    loggear_info(logger, "Tag eliminado: %s", base_path);
 }
 
 void borrar_file(const char* base_path) {
@@ -239,7 +240,7 @@ void borrar_file(const char* base_path) {
 
     closedir(dir);
     rmdir(base_path);
-    printf("Archivo (File) eliminado: %s\n", base_path);
+    loggear_info(logger, "Archivo (File) eliminado: %s", base_path);
 }
 
 void borrar_files_dir(const char* base_path) {
@@ -259,7 +260,7 @@ void borrar_files_dir(const char* base_path) {
 
     closedir(dir);
     rmdir(base_path);
-    printf("Todos los Files eliminados.\n");
+    loggear_info(logger, "Directorio de Files eliminado.");
 }
 
 /**
@@ -287,7 +288,8 @@ void borrar_physical_blocks_dir(const char* base_path) {
 
     closedir(dir);
     rmdir(base_path);
-    printf("Bloques físicos eliminados.\n");
+    loggear_info(logger, "Bloques físicos eliminados.");
+    
 }
 
 /** Estructura del Storage
@@ -323,7 +325,7 @@ void delete_recursive_mount(fs_t* filesystem) {
 }
 
 //_______________________________________CREADO_______________________________________//
-void create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name) {
+bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name) {
     char* tag_path = string_from_format("%s/%s/%s", filesystem->paths.files_path, file_name, tag_name);
     char* metadata_path = string_from_format("%s/metadata.config", tag_path);
     char* logical_block_path;
@@ -332,8 +334,8 @@ void create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
 
     if (tag == NULL)
     {
-        perror("Error: Tag no encontrada al crear bloques lógicos");
-        return;
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        return false;
     }
 
     t_config* config_file = config_create(metadata_path);
@@ -347,7 +349,8 @@ void create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
     if (block_file) {
         fclose(block_file);
     } else {
-        perror("Error creando archivo de bloque lógico");
+        loggear_error(logger, "Error creando archivo de bloque lógico");
+        return false;
     }
     _tag_add_block(tag, logical_block_path);
 
@@ -371,6 +374,8 @@ void create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
     free(metadata_path);
     free(logical_block_path);
     free(path_physical_block);
+
+    return true;
 }
 
 void formatear_disco(fs_t* filesystem) {
@@ -393,10 +398,10 @@ void formatear_disco(fs_t* filesystem) {
     }
 }
 
-void create_mount_point(fs_t* filesystem){
+bool create_mount_point(fs_t* filesystem){
 
     if (!existe_dir(filesystem->paths.mount_point)) {
-        return;
+        return false;
     }
     
     // Crear directorio mount_point
@@ -410,17 +415,30 @@ void create_mount_point(fs_t* filesystem){
     
     // Crear bitmap.bin
     filesystem->bitmap = init_bitmap(filesystem->paths.bitmap_path, filesystem->num_blocks);
-
+    if (filesystem->bitmap == NULL)
+    {
+        return false;
+    }
+    
     // Crear blocks_hash_index.config
     FILE* index = fopen(filesystem->paths.blocks_hash_index_path, "w");
     fclose(index);
 
     // Crear Archivo initial_file
     t_file* file = create_file(filesystem->paths.files_path, "initial_file", "BASE");
+    if (file == NULL)
+    {
+        return false;
+    }
+    
     _fs_add_file(filesystem, file);
-    create_logical_blocks_dir(filesystem, "initial_file", "BASE");
-    commit(filesystem, "initial_file", "BASE");
+    bool res = create_logical_blocks_dir(filesystem, "initial_file", "BASE");
+    if (!res) return false;
+    
+    res = commit(filesystem, "initial_file", "BASE");
+    if (!res) return false;
 
+    return true;
 }
 
 
@@ -479,6 +497,11 @@ t_file* create_file(const char* file_path, const char* file_name, const char* ta
     mkdir(path, 0777);
 
     t_tag* tag = create_tag(path, tag_name);
+    if (tag == NULL)
+    {
+        return NULL;
+    }
+    
     t_file* file = _create_file((char*)file_name);
     file_add_tag(file, tag);
     free(path);
@@ -521,14 +544,14 @@ void _fs_add_file(fs_t* filesystem, t_file* file) {
     list_add(filesystem->files, file);
 }
 
-void commit(fs_t* filesystem, const char* file_name, const char* tag_name){
+bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
 
     t_file* file = _fs_get_file(filesystem, file_name);
 
     if (file == NULL)
     {
         loggear_error(logger, "El archivo %s no existe en el sistema.", file_name);
-        return;
+        return false;
     }
 
     t_tag* tag = _file_get_tag(file, tag_name);
@@ -536,11 +559,11 @@ void commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     if (tag == NULL)
     {
         loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
-        return;
+        return false;
     }
 
     char* path_config = string_from_format("%s/%s/%s/metadata.config", filesystem->paths.files_path, file_name, tag_name);
-    if (!path_config) return;
+    if (!path_config) return false;
 
     pthread_mutex_lock(&tag->mutex);
     pthread_mutex_lock(&filesystem->mutex_disco_fisico);
@@ -574,7 +597,7 @@ void commit(fs_t* filesystem, const char* file_name, const char* tag_name){
                 loggear_error(logger, "No se pudo obtener stat de %s", bloque_logico);
                 // Aunque no se pudo hacer stat, intentamos desvincularlo de todas formas.
                 unlink(bloque_logico);
-                return;
+                return false;
             }
             
             unlink(bloque_logico);
@@ -607,4 +630,5 @@ void commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     pthread_mutex_unlock(&tag->mutex);
     pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
     
+    return true;
 }

@@ -11,6 +11,13 @@ typedef enum {
 
 t_logger* logger_create(char* path, char* program_name, bool is_active_console, t_log_level level){ 
     
+    // Limpiar el archivo de log antes de crearlo.
+    // fopen con modo "w" trunca el archivo si existe, o lo crea si no.
+    FILE* f = fopen(path, "w");
+    if (f != NULL) {
+        fclose(f);
+    }
+
     t_logger* new_logger = malloc(sizeof(t_logger)); 
     
     // Inicializar logger de commons 
