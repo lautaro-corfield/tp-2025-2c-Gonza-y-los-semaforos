@@ -28,7 +28,11 @@ typedef enum {
     WRITE_CORRECTLY,              // S -> W: El storage le avisa a W se hizo la escritura correctamente (le manda info al W).
 
     // Errores
-    OP_ERROR
+    OP_ERROR,
+
+    REQUIRED_FRAMES, //W -> S: El Worker le solicita frames al storage. 
+    REQUIRED_PAGE_REPLACEMENT //W -> S: El Worker le envia a storage los frames a reemplazar. 
+
 } op_code;
 
 

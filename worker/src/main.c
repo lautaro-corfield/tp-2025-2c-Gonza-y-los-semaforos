@@ -18,7 +18,9 @@ int main(int argc, char* argv[]) {
 
     int tam_memoria_total = config_get_int_value(resources.base.config, KEY_TAM_MEMORIA);
     
-    if (!inicializar_memoria(&resources, tam_memoria_total)){
+    MEMORIA_INTERNA = inicializar_memoria(&resources, tam_memoria_total);
+
+    if (MEMORIA_INTERNA == NULL){
         liberar_recursos(&resources);
         abort();
     }
@@ -103,12 +105,11 @@ qc_t * inicializar_qc(t_buffer* data, t_logger *logger){
 
     return qc;
 }
- 
-t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
+ t_list* leer_instrucciones_de_archivo(char* path, t_logger* logger) {
     t_list* instrucciones = list_create();
     FILE* archivo = fopen(path, "r");
-    if (archivo == NULL) {
-        loggear_info(logger, "Error al intentar leer instrucciones desde archivo.");
+    if (!archivo) {
+        loggear_info(logger, "Error al intentar leer instrucciones desde archivo: %s", path);
         abort();
     }
 
@@ -120,36 +121,35 @@ t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger) {
         char linea_copia[256];
         strcpy(linea_copia, linea);
 
-        char* operador = strtok(linea, " ");
-        if (operador == NULL) continue;
+        char* operador = strtok(linea_copia, " ");
+        if (!operador) continue;
 
-        char* resto = linea_copia + strlen(operador);
+        char* resto = linea + strlen(operador);
         while (*resto == ' ') resto++;
         char* operandos = strdup(resto);
 
-        // Crear lista de operandos
+        // Crear lista de operandos separando por espacios
         t_list* lista_operandos = list_create();
-        char* token = strtok(resto, " ");
+        char* token = strtok(operandos, " ");
         while (token != NULL) {
-            list_add(lista_operandos, strdup(token));
+            list_add(lista_operandos, token);
             token = strtok(NULL, " ");
         }
 
-        int cantidad_operandos = list_size(lista_operandos);
-
-        // Crear instrucción
         t_instruccion* inst = malloc(sizeof(t_instruccion));
         inst->operador = strdup(operador);
-        inst->cantidad_operandos = cantidad_operandos;
+        inst->cantidad_operandos = list_size(lista_operandos);
         inst->lista_operandos = lista_operandos;
         inst->operandos = operandos;
 
+        // Agregar a la lista de instrucciones
         list_add(instrucciones, inst);
     }
 
     fclose(archivo);
     return instrucciones;
 }
+
 
 t_instruccion* obtener_siguiente_instruccion(qc_t* qc,t_logger *logger){	
 	if (qc->pc >= list_size(qc->instrucciones)){
@@ -166,53 +166,216 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
     if (instruccion == NULL){
         return false;
     }
-
-    //TO DO: Memoria virtual (PARA WRITE/READ)
-
-    send_to_storage(res, instruccion);
+    
     if (strcmp(instruccion->operador, "CREATE") == 0 ||
         strcmp(instruccion->operador, "TRUNCATE") == 0 ||
         strcmp(instruccion->operador, "TAG") == 0 || 
-        strcmp(instruccion->operador, "DELETE") == 0){
+        strcmp(instruccion->operador, "DELETE") == 0 ||
+        strcmp(instruccion->operador, "COMMIT") == 0
+    ){
+        if (strcmp(instruccion->operador, "TRUNCATE") == 0){
+            int tam = atoi(list_get(instruccion->lista_operandos, 1));
+            int tam_pagina = MEMORIA_INTERNA->tamanio_pagina;
+            if (tam % tam_pagina != 0){
+                loggear_error(
+                    res->base.logger, "ERROR TRUNCATE el tamaño pasado por parámetro (%d) no múltiplo del tamaño del bloque (%d).", 
+                    instruccion->lista_operandos[1], 
+                    MEMORIA_INTERNA->tamanio_pagina
+                );
+
+                return false;
+            }
+        }
+
+        if (strcmp(instruccion->operador, "COMMIT") == 0){
+            bool result = ejecutar_flush(res, instruccion);
+            if (!result){
+                loggear_error(res->base.logger, "ERROR al flushear en commit");
+                return false;
+            }
+        }
+
+        t_buffer* buffer = buffer_create(0);
+        t_modulo modulo = MODULO_WORKER;
+        buffer_add(buffer, &modulo, sizeof(t_modulo));
+        buffer_add_string(buffer, instruccion->operador);
+
+        for (int i = 0; i < list_size(instruccion->lista_operandos); i++) {
+            char* operando = (char*) list_get(instruccion->lista_operandos, i);
+            if (operando == NULL) continue;  // seguridad extra
+            buffer_add_string(buffer, operando);
+        }
+
+
+        send_to_storage(res->storage_fd, buffer);
 
         return escuchar_storage(res, NULL);
 
+    } else if(strcmp(instruccion->operador, "FLUSH") == 0){
+        return ejecutar_flush(res, instruccion);
     } else if (strcmp(instruccion->operador, "WRITE") == 0) {
+        char* file_tag = list_get(instruccion->lista_operandos, 0);
+        int base = atoi(list_get(instruccion->lista_operandos, 1));
+        char* contenido = list_get(instruccion->lista_operandos, 2);
 
-        /*
-            1. Busco en memoria si tengo ese filetag cargado, si no lo tengo entonces lo inicializo.
-            2. Escribo en la memoria el contenido, si me faltan paginas entonces desalojo (segun el algoritmo configurado, voy al storage y guardo algunas paginas en el storage y luego las limpio de la memoria)
-            3. Escribo en las paginas y ya.
-        */
-        char* escritura = NULL;
-        bool result = escuchar_storage(res, &escritura); // TO-DO: Implementar lógica de memoria virtual
-        free(escritura);
-        return result;
+        t_list* paginas_file = obtener_paginas_por_file_tag(MEMORIA_INTERNA->tabla_paginas, file_tag);
 
-    } else if (strcmp(instruccion->operador, "READ") == 0) {
-        /*
-            1. Busco en memoria si tengo ese filetag cargado, si no lo tengo entonces voy al storage a buscarlo.
-            2. Si tengo el filetag en memoria, busco a partir de la direccion base, si me faltan paginas voy al storage.
-            3. Devuelvo la lectura al master.
-        */
+        int tamanio_pagina = MEMORIA_INTERNA->tamanio_pagina;
+        int pagina_inicial = base / tamanio_pagina;
+        int offset_inicial = base % tamanio_pagina;
+        int longitud = strlen(contenido);
+        int pagina_final = (base + longitud - 1) / tamanio_pagina;
+        int paginas_necesarias = pagina_final - pagina_inicial + 1;
 
-        char* file_tag = instruccion->lista_operandos[0];
-
-        bool _cumple_file_tag(t_pagina* pagina){
-            return string_contains(pagina->file_tag, file_tag);
+        if (list_size(paginas_file) < paginas_necesarias) {
+            // No tengo todas las páginas para escribir → pedir a storage
+            REQUIRED_FRAMES;
+            goto pedir_paginas;
         }
 
-        t_pagina* pagina_file = list_find(MEMORIA_INTERNA->tabla_paginas, _cumple_file_tag);
+        int bytes_restantes = strlen(contenido);
+        int contenido_offset = 0;
+
+        for (int i = 0; i < paginas_necesarias; i++) {
+            int idx_pagina = pagina_inicial + i;
+            t_pagina* pag = list_get(paginas_file, idx_pagina);
+
+            if (!pag) {
+                return false;
+            }
+
+            int desde = (i == 0) ? offset_inicial : 0;
+            int espacio_en_pagina = tamanio_pagina - desde;
+
+            int a_copiar = (bytes_restantes < espacio_en_pagina)
+                        ? bytes_restantes
+                        : espacio_en_pagina;
+
+            memcpy(
+                pag->data + desde,
+                contenido + contenido_offset,
+                a_copiar
+            );
+
+            bytes_restantes -= a_copiar;
+            contenido_offset += a_copiar;
+
+            pag->ultima_referencia = time(NULL);
+            pag->en_uso = 1;
+            pag->file_tag = strdup(file_tag);
+        }
+
+        if (bytes_restantes != 0) {
+            return false;
+        }
+
+        t_pagina* primera_pagina = list_get(paginas_file, pagina_inicial);
         
+        // Direccion física: qc->id:offset_inicial
+        loggear_info(
+            res->base.logger, 
+            "## Query %d : Acción: ESCRIBIR - Dirección Física: %d:%d - Valor: %s",
+            qc->id,
+            primera_pagina->numero_pagina,
+            offset_inicial,
+            contenido
+        );
 
-        char* lectura = NULL;
-        bool result = escuchar_storage(res, &lectura); // TO-DO: Implementar lógica de memoria virtual
+        return true;
+    } else if (strcmp(instruccion->operador, "READ") == 0) {
+        char* file_tag = list_get(instruccion->lista_operandos, 0);
+        int base = atoi(list_get(instruccion->lista_operandos, 1));
+        int size = atoi(list_get(instruccion->lista_operandos, 2));
+
+        t_list* paginas_file = obtener_paginas_por_file_tag(MEMORIA_INTERNA->tabla_paginas, file_tag);
+
+        int tamanio_pagina = MEMORIA_INTERNA->tamanio_pagina;
+      
+        int pagina_inicial = base / tamanio_pagina; // Desde el que empiezo a leer.
+        int pagina_final = (base + size - 1) / tamanio_pagina; // Bloque final donde termino de leer.
+        int cantidad_paginas = pagina_final - pagina_inicial;
+        int offset_inicial = base % tamanio_pagina;
+
+        char* lectura = malloc(size + 1);
+
+        if (list_size(paginas_file) >= cantidad_paginas){
+            int contenido_offset = 0;
+            int desde = offset_inicial;
+            int espacio_en_pagina = tamanio_pagina - desde;
+
+            for (int i = pagina_inicial; i <= pagina_final; i++) {
+
+                t_pagina* pag = list_get(paginas_file, i);
+
+                if (pag == NULL) {
+                    printf("Error: página %d no cargada\n", i);
+                    free(lectura);
+                    return false;
+                }
+
+                pag->ultima_referencia = time(NULL);
+                pag->en_uso = 1;
+
+                desde = (i == pagina_inicial) ? offset_inicial : 0;
+                espacio_en_pagina = tamanio_pagina - desde;
+
+                memcpy(
+                    lectura, 
+                    pag->data, 
+                    size < espacio_en_pagina ? size : espacio_en_pagina
+                );
+            }
+
+        } else if(list_size(paginas_file) < cantidad_paginas){
+            t_buffer* buffer = buffer_create(0);
+            int paginas_faltantes =  cantidad_paginas - list_size(paginas_file);
+
+            //Leo las que tengo en memoria.
+            if (list_size(paginas_file)){
+                for (int i = pagina_inicial; i <= list_size(paginas_file); i++) {
+                    t_pagina* pag = list_get(paginas_file, i);
+                    if (pag == NULL) {
+                        printf("Error: página %d no cargada\n", i);
+                        free(lectura);
+                        return false;
+                    }
+
+                    pag->ultima_referencia = time(NULL);
+                    pag->en_uso = 1;
+
+                    memcpy(lectura, pag->data, tamanio_pagina);
+                }
+            }
+
+            t_modulo modulo = MODULO_WORKER;
+            buffer_add(buffer, &modulo, sizeof(t_modulo));
+            buffer_add_string(buffer, instruccion->operador);
+            //Voy a pedirle desde la ultima pagina que tengo en memoria hasta el tam total que me falta.
+            for(int i = list_size(paginas_file); i <= pagina_final; i++){
+                buffer_add_int32(buffer, i);
+            }
+
+            send_to_storage(res->storage_fd, buffer);
+            bool result = escuchar_storage(res, &lectura);
+
+            if (!result){
+                free(lectura);
+            }
+        }
+
+        t_pagina* pag_inicial = list_get(paginas_file, pagina_inicial);
+
+        loggear_info(
+            res->base.logger,
+            "## Query %d : Acción: LEER - Dirección Física: %d:%d - Valor: %s",
+            qc->id,
+            pag_inicial->numero_pagina,
+            base,
+            lectura
+        );
+
+        send_to_master(res, QUERY_READ, lectura);
         free(lectura);
-        return result;
-
-    } else if (
-        strcmp(instruccion->operador, "FLUSH") == 0 ||
-        strcmp(instruccion->operador, "COMMIT") == 0) {
         return true;
     } else if (strcmp(instruccion->operador, "END") == 0 || instruccion->operador == NULL) {
         finalizar_ejecucion(qc, res->master_fd, res->base.logger);
@@ -222,14 +385,9 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
     return false;
 }
 
-void send_to_storage(worker_resources_t* res, t_instruccion* instruccion){
-    t_buffer* buffer = buffer_create(0);
-    t_modulo modulo = MODULO_WORKER;
-    buffer_add(buffer, &modulo, sizeof(t_modulo));
-    buffer_add_string(buffer, instruccion->operador);
-    buffer_add_string(buffer, instruccion->operandos);
+void send_to_storage(int storage_fd, t_buffer* buffer){
     t_package* paquete = create_package(QUERY_REQUEST, buffer);
-    send_package(res->storage_fd, paquete);
+    send_package(storage_fd, paquete);
     destroy_package(paquete);
 }
 
@@ -283,6 +441,16 @@ void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, const
 	return;
 }
 
+void send_to_master(worker_resources_t* res, op_code opcode, char* data){
+    t_buffer* buffer = buffer_create(0);
+    t_modulo modulo = MODULO_WORKER;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
+    buffer_add_string(buffer, data);
+    t_package* paquete = create_package(opcode, buffer);
+    send_package(res->master_fd, paquete);
+    destroy_package(paquete);
+}
+
 void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
@@ -295,6 +463,31 @@ void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
 	loggear_info(logger, "Finalizando ejecucion del QC %s", qc->path);
 	qc_destroy(qc);
 	return;
+}
+
+bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
+    char* file_tag = list_get(instruccion->lista_operandos, 0);
+
+    t_list* paginas_por_file_tag = obtener_paginas_por_file_tag(MEMORIA_INTERNA->tabla_paginas, file_tag);
+    t_list* paginas_modificadas = obtener_paginas_modificadas(paginas_por_file_tag);
+
+    //Si no hay paginas modificadas, no hago nada.
+    if (!list_size(paginas_modificadas)) return true;
+
+    t_buffer* buffer = buffer_create(0);
+
+    t_modulo modulo = MODULO_WORKER;
+    buffer_add(buffer, &modulo, sizeof(t_modulo));
+    buffer_add_string(buffer, instruccion->operador);
+
+    for (int i = 0; i<= list_size(paginas_modificadas); i++){
+        t_pagina* pag = list_get(paginas_modificadas, i);
+        buffer_add_int32(buffer, pag->numero_pagina);
+        buffer_add_string(buffer, pag->data);
+    }
+
+    send_to_storage(res->storage_fd, buffer);
+    return escuchar_storage(res, NULL);
 }
 
 bool inicializar(worker_resources_t* res, int argc, char* argv[]) {
@@ -426,7 +619,6 @@ void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logge
         destroy_package(package);
         return false;
     }
-
 }
 
 void realizar_handshake_storage(worker_resources_t * res) {
@@ -474,27 +666,6 @@ void set_interruption(void* args) {
     }
 }
 
-bool inicializar_memoria(worker_resources_t *res, int tamanio_total) {
-    int tamanio_pagina = res->tam_pagina;
-
-    if (tamanio_total % tamanio_pagina != 0) {
-        loggear_error(res->base.logger, "El tamaño total de memoria (%d) no es múltiplo del tamaño de página (%d).", tamanio_total, tamanio_pagina);
-        return false;
-    }
-
-    MEMORIA_INTERNA = malloc(sizeof(t_memoria));
-    MEMORIA_INTERNA->tamanio_total = tamanio_total;
-    MEMORIA_INTERNA->tamanio_pagina = tamanio_pagina;
-    MEMORIA_INTERNA->cantidad_paginas = tamanio_total / tamanio_pagina;
-    MEMORIA_INTERNA->bloque_memoria = malloc(tamanio_total);
-    MEMORIA_INTERNA->tabla_paginas = list_create();
-
-    loggear_info(res->base.logger, "Memoria inicializada correctamente: %d bytes totales, %d bytes por página, %d páginas.",
-             tamanio_total, tamanio_pagina, MEMORIA_INTERNA->cantidad_paginas);
-
-    return true;
-}
-
 void qc_destroy(qc_t * qc) {
     if (!qc) return;
 
@@ -514,24 +685,15 @@ void instruccion_destroy(t_instruccion* inst) {
     if (inst->operador) free(inst->operador);
     if (inst->operandos) free(inst->operandos);
     if (inst->lista_operandos){
-        list_destroy_and_destroy_elements(inst->lista_operandos, free);
+        //list_destroy_and_destroy_elements(inst->lista_operandos, free);
     }
     free(inst);
-}
-
-void destruir_memoria() {
-    if (!MEMORIA_INTERNA) return;
-    if (!list_is_empty(MEMORIA_INTERNA->tabla_paginas)){
-        list_destroy_and_destroy_elements(MEMORIA_INTERNA->tabla_paginas, free);
-    }
-    free(MEMORIA_INTERNA->bloque_memoria);
-    free(MEMORIA_INTERNA);
 }
 
 void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->master_fd);
     liberar_conexion(res->storage_fd);
-    destruir_memoria();
+    destruir_memoria(MEMORIA_INTERNA);
     if (res->base.config) config_destroy(res->base.config);
     if (res->base.logger) logger_destroy(res->base.logger);
 }

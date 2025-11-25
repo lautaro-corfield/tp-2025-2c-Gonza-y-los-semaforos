@@ -9,6 +9,7 @@ command_entry_t command_table[] = {
     { "TAG", tag_file_call },
     { "FLUSH", flush_file_call },
     { "COMMIT", commit_file_call },
+    { "DELETE", delete_file_call }
     { "END", end_file_call },
     { NULL, NULL }
 };
@@ -109,7 +110,7 @@ bool create_file_call(args_operation_t* args) {
     //TO DO: CREATE FILE
     FILE* file = fopen(args->operandos, "w");
     if (!file) {
-        return false;
+        //return false;
     }
     fclose(file);
     return true;
@@ -152,7 +153,13 @@ bool commit_file_call(args_operation_t* args) {
     return true;
 }
 
+bool delete_file_call(args_operation_t* args) {
+    //TO DO: DELETE FILE
+    return true;
+}
+
 bool end_file_call(args_operation_t* args) {
     //TO DO: END FILE
     return true;
 }
+

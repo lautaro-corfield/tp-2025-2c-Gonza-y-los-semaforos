@@ -32,6 +32,7 @@ bool read_from_file_call(args_operation_t* args);
 bool tag_file_call(args_operation_t* args);
 bool flush_file_call(args_operation_t* args);
 bool commit_file_call(args_operation_t* args);
+bool delete_file_call(args_operation_t* args);
 bool end_file_call(args_operation_t* args);
 
 
