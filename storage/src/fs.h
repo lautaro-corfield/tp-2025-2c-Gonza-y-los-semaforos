@@ -12,7 +12,7 @@
 #include <sys/types.h>
 #include <dirent.h>
 #include <unistd.h>
-
+#include <utils/keys.h>
 #include <pthread.h>
 
 #include <commons/string.h>
@@ -48,6 +48,8 @@ typedef struct filesystem{
     int fs_size;
     int block_size;
     int num_blocks;
+    int retardo_acceso_bloque;
+    int retardo_operacion;
     t_bitmap* bitmap;
     pthread_mutex_t mutex_disco_fisico;
     t_list* files;

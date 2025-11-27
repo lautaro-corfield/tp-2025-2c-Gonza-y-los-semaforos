@@ -7,8 +7,8 @@
       "request": "launch",
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
       "args": [
-        "/home/utnso/tp-2025-2c-Gonza-y-los-semaforos/query_control/src/.config",
-        "qc1.txt",
+        "/home/lautaro/Documentos/PERSONAL/SO/tp-2025-2c-Gonza-y-los-semaforos/query_control/src/.config",
+        "/home/lautaro/Documentos/PERSONAL/SO/tp-2025-2c-Gonza-y-los-semaforos/query_control/src/queries",
          "5"
         ],
       "stopAtEntry": false,

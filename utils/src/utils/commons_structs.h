@@ -77,6 +77,8 @@ typedef struct {
     int interrupter_fd;
     int storage_fd;
     int32_t worker_id;
+    int tam_pagina;
+    int ejecutando_qc_id;
     pthread_mutex_t mutex_interrupcion;
 } worker_resources_t;
 
