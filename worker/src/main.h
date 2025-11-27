@@ -48,14 +48,18 @@ void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, const
 void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger);
 void qc_destroy(qc_t * qc);
 void instruccion_destroy(t_instruccion* inst);
-void send_to_master(worker_resources_t* res, op_code opcode, char* data);
+void send_to_master(worker_resources_t* res, char* file_tag, char* lectura);
+
 
 bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion);
+bool flushear_todo(worker_resources_t* res);
 bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, int conexion_principal, qc_t * qc);
 bool escuchar_storage(worker_resources_t * res, char * informacion);
 bool conectar_a_master(worker_resources_t* res);
 bool conectar_interrupter_master(worker_resources_t* res);
 bool conectar_a_storage(worker_resources_t* res);
 bool conectar_a_servidores(worker_resources_t* res);
+
+bool enviar_instruccion_storage(worker_resources_t* res, t_instruccion * instruccion);
 
 #endif

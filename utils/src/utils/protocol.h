@@ -24,10 +24,18 @@ typedef enum {
     // Worker <-> Storage
     INSTRUCTION_EXECUTED_CORRECTLY, // S -> W: El storage le avisa a W que se ejecuto la instrucción pedida correctamente.
     ERROR_EXECUTING_INSTRUCTION,   // S -> W: El storage le avisa a W que se hubo error al ejecutar ejecuto la instrucción pedida.
-    READ_CORRECTLY,               // S -> W: El storage le avisa a W se hizo la lectura correctamente (le manda info al W).
-    WRITE_CORRECTLY,              // S -> W: El storage le avisa a W se hizo la escritura correctamente (le manda info al W).
+    
+    CREATE,
+    TRUNCATE,
+    FLUSH,
+    COMMIT,
+    TAG,
+    DELETE,
+    WRITE, // W -> S: El worker solicita guardar paginas de acuerdo a un file:tag
+    READ, // W -> S: El worker solicita leer paginas de acuerdo a un file:tag
 
     // Errores
+    OP_OK,
     OP_ERROR,
 
     REQUIRED_FRAMES, //W -> S: El Worker le solicita frames al storage. 

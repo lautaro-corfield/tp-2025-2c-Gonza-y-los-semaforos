@@ -1,6 +1,6 @@
 #ifndef HASH_FILE_H_
 #define HASH_FILE_H_
-
+#include <commons/log.h>
 #include <stddef.h>
 
 /**

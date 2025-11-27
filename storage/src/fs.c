@@ -37,11 +37,13 @@ fs_t* fs_init(char* mount_path, bool fresh_start) {
 
     fs_t* filesystem = malloc(sizeof(fs_t));
     filesystem->paths = paths;
-    filesystem->fs_size = config_get_int_value(config_sb, "FS_SIZE");
-    filesystem->block_size = config_get_int_value(config_sb, "BLOCK_SIZE");
+    filesystem->fs_size = config_get_int_value(config_sb, KEY_FS_SIZE);
+    filesystem->block_size = config_get_int_value(config_sb, KEY_BLOCK_SIZE);
     filesystem->num_blocks = filesystem->fs_size / filesystem->block_size;
     filesystem->bitmap = NULL;
     filesystem->files = list_create();
+    filesystem->retardo_operacion = config_get_int_value(config, KEY_RETARDO_OPERACION) / 1000;
+    filesystem->retardo_acceso_bloque = config_get_int_value(config, KEY_RETARDO_ACCESO_BLOQUE) / 1000;
     pthread_mutex_init(&filesystem->mutex_disco_fisico, NULL);
 
     config_destroy(config_sb);

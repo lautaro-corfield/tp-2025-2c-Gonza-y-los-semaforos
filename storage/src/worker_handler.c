@@ -2,17 +2,29 @@
 #include "main.h"
 
 command_entry_t command_table[] = {
-    { "CREATE", create_file_call },
-    { "TRUNCATE", truncate_file_call },
-    { "WRITE", write_to_file_call },
-    { "READ", read_from_file_call },
-    { "TAG", tag_file_call },
-    { "FLUSH", flush_file_call },
-    { "COMMIT", commit_file_call },
-    { "DELETE", delete_file_call }
-    { "END", end_file_call },
-    { NULL, NULL }
+    { CREATE, create_file_call },
+    { TRUNCATE, truncate_file_call },
+    { WRITE, write_to_file_call },
+    { READ, read_from_file_call },
+    { TAG, tag_file_call },
+    { FLUSH, flush_file_call },
+    { COMMIT, commit_file_call },
+    { DELETE, delete_file_call }
 };
+
+void send_required_frames(int worker_fd, char* data, t_list* numero_bloques) {
+    t_buffer* buffer = buffer_create(0);
+    buffer_add_string(buffer, data);
+
+    for (int i = 0; i < list_size(numero_bloques); i++){
+        buffer_add_string(buffer, list_get(numero_bloques, i));
+    }
+
+    t_package *paquete = create_package(REQUIRED_FRAMES, buffer);
+    send_package(worker_fd, paquete);
+    destroy_package(paquete);
+    return;
+}
 
 void send_ok_to_worker(int worker_fd, op_code response_type, char* message) {
     t_buffer* buffer = buffer_create(0);
@@ -35,28 +47,12 @@ void send_error_to_worker(int worker_fd) {
 }
 
 op_code get_response_type(const char* instruction) {
-    if (strcmp(instruction, "WRITE") == 0) {
-        return WRITE_CORRECTLY;
-    } else if (strcmp(instruction, "READ") == 0) {
-        return READ_CORRECTLY;
-    }
-    return INSTRUCTION_EXECUTED_CORRECTLY;
+    return OP_OK;
 }
-
-void handle_delay_by_operation(const char* instruction, int retardo_operacion, int retardo_acceso_bloque){
-    if ((strcmp(instruction, "WRITE") == 0) || (strcmp(instruction, "READ") == 0)){
-        sleep(retardo_acceso_bloque);
-    }
-
-    sleep(retardo_operacion);
-}
-
 
 void* worker_handler(void* args) {
     worker_args_t* worker_args = (worker_args_t*) args;
 
-    int retardo_operacion = config_get_int_value(worker_args->config, KEY_RETARDO_OPERACION) / 1000; // Miliseconds
-    int retardo_acceso_bloque = config_get_int_value(worker_args->config, KEY_RETARDO_ACCESO_BLOQUE) / 1000; // Miliseconds
     int worker_fd = worker_args->worker_fd;
     free(worker_args);
 
@@ -66,100 +62,125 @@ void* worker_handler(void* args) {
             break;
         }
 
-        t_modulo modulo;
-        buffer_read(paquete->buffer, &modulo, sizeof(t_modulo));
-
-        char* instruction = buffer_read_string(paquete->buffer);
-        char* argument = buffer_read_string(paquete->buffer);
+        op_code instruccion = paquete->opcode;
 
         args_operation_t args_op = {0};
         args_op.worker_fd = worker_fd;
-        args_op.operandos = argument;
-        args_op.data_to_send = NULL;
 
         bool found = false;
         bool result = false;
         op_code response_type = INSTRUCTION_EXECUTED_CORRECTLY;
 
         for (int i = 0; command_table[i].command != NULL; i++) {
-            if (strcmp(instruction, command_table[i].command) == 0) {
+            if (command_table[i].command == instruccion) {
                 result = command_table[i].handler(&args_op);
                 found = true;
-                handle_delay_by_operation(instruction, retardo_operacion, retardo_acceso_bloque);
-                response_type = get_response_type(instruction);
                 break;
             }
         }
 
-        if (found && result) {
-            send_ok_to_worker(worker_fd, response_type, args_op.data_to_send);
-        } else {
-            send_error_to_worker(worker_fd);
-        }
-
-        free(instruction);
-        free(argument);
         destroy_package(paquete);
     }
 
     return NULL;
 }
 
-
-bool create_file_call(args_operation_t* args) {
+bool create_file_call(args_operation_t* args) {    
     //TO DO: CREATE FILE
-    FILE* file = fopen(args->operandos, "w");
-    if (!file) {
-        //return false;
-    }
-    fclose(file);
+    t_buffer* buffer = buffer_create(0);
+
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
+
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
 bool truncate_file_call(args_operation_t* args) {
     // TO DO: TRUNCATE FILE
+    t_buffer* buffer = buffer_create(0);
+
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
 bool write_to_file_call(args_operation_t* args) {
     // TO DO: WRITE TO FILE
-    char* content = "write_to_file";
+    t_buffer* buffer = buffer_create(0);
 
-    args->data_to_send = content;
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
+
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
 bool read_from_file_call(args_operation_t* args) {
-    //TO DO: READ FILE
-    char* content = "read_from_file";
+    int tam_bloque = filesystem->block_size;
+    char* content = calloc(tam_bloque, sizeof(char));
+    t_buffer* buffer = buffer_create(0);
+    buffer_add(buffer, content, tam_bloque);
+    free(content);
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
 
-    args->data_to_send = content;
-
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
 bool tag_file_call(args_operation_t* args) {
     //TO DO: TAG FILE
+
+    t_buffer* buffer = buffer_create(0);
+
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
+
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
 bool flush_file_call(args_operation_t* args) {
     //TO DO: FLUSH FILE
+    t_buffer* buffer = buffer_create(0);
+
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
+
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
 bool commit_file_call(args_operation_t* args) {
     //TO DO: COMMIT FILE
+
+    t_buffer* buffer = buffer_create(0);
+
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
+
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
 bool delete_file_call(args_operation_t* args) {
     //TO DO: DELETE FILE
-    return true;
-}
+    t_buffer* buffer = buffer_create(0);
 
-bool end_file_call(args_operation_t* args) {
-    //TO DO: END FILE
+    t_package *paquete = create_package(OP_OK, buffer);
+    send_package(args->worker_fd, paquete);
+    destroy_package(paquete);
+    
+    sleep(filesystem->retardo_operacion);
     return true;
 }
 
