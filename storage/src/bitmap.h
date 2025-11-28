@@ -2,7 +2,7 @@
 #define BIT_MAP_H_
 
 #include <stdio.h>
-#include <commons/bitarray.h>
+#include <commons/collections/list.h>
 #include <stdlib.h>     // malloc, calloc, free
 #include <stdio.h>      // FILE, fopen, fwrite, etc (si los usás)
 #include <commons/bitarray.h> // si usás la commons

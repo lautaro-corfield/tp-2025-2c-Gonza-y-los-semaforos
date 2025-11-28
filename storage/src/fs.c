@@ -346,18 +346,17 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
     const int size = filesystem->block_size;
     int cant_bloques = (tamanio + size - 1) / size;
 
-    logical_block_path = string_from_format("%s/logical_blocks/%06d.dat", tag_path, cant_bloques);
-    FILE* block_file = fopen(logical_block_path, "wb");
-    if (block_file) {
-        fclose(block_file);
-    } else {
-        loggear_error(logger, "Error creando archivo de bloque lógico");
-        return false;
-    }
-    _tag_add_block(tag, logical_block_path);
 
     // Obtener un bloque físico libre y crear un hard link
     int nro_bloque_libre = bitmap_get_free_block(filesystem->bitmap);
+    logical_block_path = create_logical_block(filesystem, (char*) file_name,(char*) tag_name, cant_bloques);
+
+    if (logical_block_path == NULL){
+        return false;
+    }
+
+    _tag_add_block(tag, logical_block_path);
+
     char* path_physical_block = string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_libre);
     link(logical_block_path,path_physical_block);
     
@@ -378,6 +377,17 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
     free(path_physical_block);
 
     return true;
+}
+
+char* create_logical_block(fs_t* filesystem, char* file, char* tag, int numero_bloque){
+    char* logical_block_path = string_from_format("%s/%s/%s/logical_blocks/%06d.dat",filesystem->paths.files_path, file, tag, numero_bloque);
+    FILE* block_file = fopen(logical_block_path, "wb");
+    if (block_file) {
+        fclose(block_file);
+        return logical_block_path;
+    }
+    loggear_error(logger, "Error creando archivo de bloque lógico");
+    return NULL;
 }
 
 void formatear_disco(fs_t* filesystem) {
@@ -427,18 +437,11 @@ bool create_mount_point(fs_t* filesystem){
     fclose(index);
 
     // Crear Archivo initial_file
-    t_file* file = create_file(filesystem->paths.files_path, "initial_file", "BASE");
-    if (file == NULL)
-    {
-        return false;
-    }
+    if (create_file(filesystem, "initial_file", "BASE"))return false;
     
-    _fs_add_file(filesystem, file);
-    bool res = create_logical_blocks_dir(filesystem, "initial_file", "BASE");
-    if (!res) return false;
+    if (!create_logical_blocks_dir(filesystem, "initial_file", "BASE")) return false;
     
-    res = commit(filesystem, "initial_file", "BASE");
-    if (!res) return false;
+    if (!commit(filesystem, "initial_file", "BASE")) return false;
 
     return true;
 }
@@ -461,11 +464,27 @@ t_tag* _create_tag(char* name) {
     return tag;
 }
 
-t_tag* create_tag(const char* base_path, const char* tag) {
+t_tag* create_tag(fs_t* filesystem,const char* file, const char* tag) {
+    t_file* file_struct = _fs_get_file(filesystem, file);
+
+    if (file_struct == NULL)
+    {
+        loggear_error(logger,"No existe el archivo.");
+        return false;
+    }
+    
+    t_tag* tag_struct = _file_get_tag(file_struct, tag);
+
+    if (tag_struct != NULL)
+    {
+        loggear_error(logger,"El tag ya existe en el archivo.");
+        return false;
+    }
+
     char* path;
 
     // Crear directorio del Tag
-    path = string_from_format("%s/%s", base_path, tag);
+    path = string_from_format("%s/%s/%s",filesystem->paths.files_path, file, tag);
     mkdir(path, 0777);
 
     // Crear logical_blocks/
@@ -483,7 +502,101 @@ t_tag* create_tag(const char* base_path, const char* tag) {
     free(metadata_path);
     free(path);
 
-    return _create_tag((char*)tag);
+    tag_struct =  _create_tag((char*)tag);
+
+    _file_add_tag(file_struct,tag_struct);
+
+    return tag_struct;
+}
+
+bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_nuevo){
+    t_file* file = _fs_get_file(filesystem, file_base);
+    if (file == NULL)
+    {
+        loggear_error(logger,"No existe el archivo base.");
+        return false;
+    }
+
+    t_tag* tag_referencia = _file_get_tag(file, tag_base);
+    if (tag_referencia == NULL)
+    {
+        loggear_error(logger,"El tag base no existe en el archivo.");
+        return false;
+    }
+    
+    t_tag* tag_nuevo_struct = _file_get_tag(file, tag_nuevo);
+    if (tag_nuevo_struct != NULL)
+    {
+        loggear_error(logger,"La tag nuevo ya existe en el archivo.");
+        return false;
+    }
+
+
+    //char* path_file_base = string_from_format("%s/%s", filesystem->paths.files_path, file_base);
+    tag_nuevo_struct = create_tag(filesystem, file_base, tag_nuevo_struct);
+    if (tag_nuevo_struct == NULL)
+    {
+        return false;
+    }
+    
+    char* tag_path = string_from_format("%s/%s/%s",filesystem->paths.files_path, file_base, tag_nuevo);
+
+    pthread_mutex_lock(&filesystem->mutex_disco_fisico);
+
+    t_list* bloques_fisicos_reservados = bitmap_get_free_blocks(filesystem->bitmap, tag_referencia->bloques_asignados);
+
+    if(bloques_fisicos_reservados == NULL){
+
+        loggear_error(logger,"No hay bloques físicos libres suficientes para duplicar la tag.");
+        pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+    
+        return false;
+    }
+
+
+    for (size_t i = 0; i < tag_referencia->bloques_asignados; i++)
+    {
+        char* direccion_bloque_logico = list_get(tag_referencia->bloques_logicos, i);
+
+        char* logical_block_path = create_logical_block(filesystem, file_base, tag_nuevo, i);
+
+        if (logical_block_path == NULL){
+            pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+            return false;
+        }
+
+        _tag_add_block(tag_nuevo_struct, logical_block_path);
+
+        int nro_bloque_fisico = (int)(intptr_t) list_get(bloques_fisicos_reservados, i);
+        char* path_physical_block = string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_fisico);
+
+        link(logical_block_path, path_physical_block);
+
+        // Copiar el contenido del bloque lógico de referencia al nuevo
+        FILE* src_file = fopen(direccion_bloque_logico, "rb");
+        FILE* dest_file = fopen(logical_block_path, "wb");
+
+        if (src_file && dest_file) {
+            void* buffer = malloc(filesystem->block_size);
+            fread(buffer, filesystem->block_size, 1, src_file);
+            fwrite(buffer, filesystem->block_size, 1, dest_file);
+            free(buffer);
+            fclose(src_file);
+            fclose(dest_file);
+        } else {
+            loggear_error(logger, "No se pudo duplicar el contenido del bloque %s al %s", direccion_bloque_logico, logical_block_path);
+            if (src_file) fclose(src_file);
+            if (dest_file) fclose(dest_file);
+        }
+        free(logical_block_path);
+        free(path_physical_block);
+
+    }
+
+    list_destroy(bloques_fisicos_reservados);
+    pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+    
+    return true;
 }
 
 void _tag_add_block(t_tag* tag,const char* path){
@@ -493,21 +606,24 @@ void _tag_add_block(t_tag* tag,const char* path){
 //_______________________________________CREADO_______________________________________//
 
 
-t_file* create_file(const char* file_path, const char* file_name, const char* tag_name) {
-    char* path = string_from_format("%s/%s", file_path, file_name);
-    if (!path) return NULL;
+bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name) {
+    char* path = string_from_format("%s/%s", filesystem->paths.files_path, file_name);
+    if (!path) return false;
     mkdir(path, 0777);
 
-    t_tag* tag = create_tag(path, tag_name);
+    t_file* file = _create_file((char*)file_name);
+    _fs_add_file(filesystem, file);
+
+    t_tag* tag = create_tag(filesystem, file_name, tag_name);
     if (tag == NULL)
     {
-        return NULL;
+        return false;
     }
     
-    t_file* file = _create_file((char*)file_name);
-    file_add_tag(file, tag);
     free(path);
-    return file;
+    
+
+    return true;
 }
 
 t_file* _create_file(char* name) {
@@ -517,7 +633,7 @@ t_file* _create_file(char* name) {
     return file;
 }
 
-void file_add_tag(t_file* file, t_tag* tag) {
+void _file_add_tag(t_file* file, t_tag* tag) {
     list_add(file->tags, tag);
 }
 

@@ -81,7 +81,6 @@ bool existe_archivo(const char* path);
  */
 
 void borrar_logical_dir(const char* base_path);
-
 void borrar_tag(const char* base_path);
 void borrar_file(const char* base_path);
 void borrar_files_dir(const char* base_path);
@@ -104,6 +103,8 @@ void delete_recursive_mount(fs_t* filesystem);
 
 //_______________________________________CREADO_______________________________________//
 bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name);
+char* create_logical_block(fs_t* filesystem, char* file, char* tag, int numero_bloque);
+
 void formatear_disco(fs_t* filesystem);
 bool create_mount_point(fs_t* filesystem);
 
@@ -111,15 +112,17 @@ bool create_mount_point(fs_t* filesystem);
 
 void _delete_tag(t_tag* tag);
 t_tag* _create_tag(char* name);
-t_tag* create_tag(const char* base_path, const char* tag);
+t_tag* create_tag(fs_t* filesystem,const char* file, const char* tag);
+bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_nuevo);
 void _tag_add_block(t_tag* tag,const char* path);
 
 //_______________________________________CREADO_______________________________________//
 
 
-t_file* create_file(const char* file_path, const char* file, const char* tag);
+
+bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name);
 t_file* _create_file(char* name);
-void file_add_tag(t_file* file, t_tag* tag);
+void _file_add_tag(t_file* file, t_tag* tag);
 
 
 //_______________________________________FUNCIONES_______________________________________//

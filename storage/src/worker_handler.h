@@ -16,7 +16,7 @@
 
 typedef struct {
     int worker_fd;
-    char* operandos;
+    t_buffer* buffer;
     int retardo_acceso_bloque;
 } args_operation_t;
 

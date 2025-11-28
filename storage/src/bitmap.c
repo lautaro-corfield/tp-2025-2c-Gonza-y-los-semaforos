@@ -117,6 +117,28 @@ t_bitmap* init_bitmap(const char* bitmap_path, int num_bits) {
     return create_bitmap(bitmap_path, num_bits);
 }
 
+t_list* bitmap_get_free_blocks(t_bitmap* bitmap, int num_blocks){
+    t_list* free_blocks = list_create();
+
+    for (int i = 0;i < bitmap->cantidad_bits && list_size(free_blocks) < num_blocks; i++) {
+        if (bitmap_is_free(bitmap, i)) {
+            list_add(free_blocks, (void*)(intptr_t)i); // Almacenar el índice como puntero
+        }
+    }
+
+    if (list_size(free_blocks) < num_blocks) {
+        list_destroy(free_blocks);
+        return NULL; // No hay suficientes bloques libres
+    }
+
+    for (size_t i = 0; i < num_blocks; i++)
+    {
+        int block = (int)(intptr_t) list_get(free_blocks, i);
+        bitmap_mark_used(bitmap, block);
+    }
+    
+    return free_blocks;
+}
 
 int bitmap_get_free_block(t_bitmap* bitmap) {
     if (!bitmap || !bitmap->bitarray) {
