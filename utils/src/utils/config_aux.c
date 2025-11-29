@@ -61,6 +61,22 @@ bool config_aux_add_value(t_config* config, char* key, char* value) {
     return !exists;
 }
 
+bool config_aux_push_value(t_config* config, char* key, char* value) {
+    t_list* values = get_config_list(config, key);
+
+    // Agregar al final sin verificar repetidos
+    list_add(values, string_duplicate(value));
+
+    // Serializar la lista y guardar en config
+    char* serialized = serialize_list_as_array(values);
+    config_set_value(config, key, serialized);
+    free(serialized);
+
+    list_destroy_and_destroy_elements(values, free);
+    return true;
+}
+
+
 bool config_aux_remove_value(t_config* config, char* key, char* value) {
     t_list* values = get_config_list(config, key);
     int initial_count = list_size(values);

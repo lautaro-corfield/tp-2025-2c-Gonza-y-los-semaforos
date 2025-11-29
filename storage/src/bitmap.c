@@ -128,7 +128,7 @@ t_list* bitmap_get_free_blocks(t_bitmap* bitmap, int num_blocks){
 
     if (list_size(free_blocks) < num_blocks) {
         list_destroy(free_blocks);
-        return NULL; // No hay suficientes bloques libres
+        return list_create(); // No hay suficientes bloques libres
     }
 
     for (size_t i = 0; i < num_blocks; i++)

@@ -349,13 +349,11 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
 
     // Obtener un bloque físico libre y crear un hard link
     int nro_bloque_libre = bitmap_get_free_block(filesystem->bitmap);
-    logical_block_path = create_logical_block(filesystem, (char*) file_name,(char*) tag_name, cant_bloques);
+    logical_block_path = create_logical_block(filesystem, file_name, tag_name, cant_bloques);
 
     if (logical_block_path == NULL){
         return false;
     }
-
-    _tag_add_block(tag, logical_block_path);
 
     char* path_physical_block = string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_libre);
     link(logical_block_path,path_physical_block);
@@ -379,11 +377,14 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
     return true;
 }
 
-char* create_logical_block(fs_t* filesystem, char* file, char* tag, int numero_bloque){
-    char* logical_block_path = string_from_format("%s/%s/%s/logical_blocks/%06d.dat",filesystem->paths.files_path, file, tag, numero_bloque);
+char* create_logical_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque){
+    char* logical_block_path = string_from_format("%s/%s/%s/logical_blocks/%06d.dat",filesystem->paths.files_path, file_name, tag_name, numero_bloque);
     FILE* block_file = fopen(logical_block_path, "wb");
     if (block_file) {
         fclose(block_file);
+        t_tag * tag = _file_get_tag( _fs_get_file(filesystem, file_name), tag_name);
+        tag->bloques_asignados += 1;
+        _tag_add_block(tag, logical_block_path);
         return logical_block_path;
     }
     loggear_error(logger, "Error creando archivo de bloque lógico");
@@ -437,7 +438,7 @@ bool create_mount_point(fs_t* filesystem){
     fclose(index);
 
     // Crear Archivo initial_file
-    if (create_file(filesystem, "initial_file", "BASE"))return false;
+    if (!create_file(filesystem, "initial_file", "BASE")) return false;
     
     if (!create_logical_blocks_dir(filesystem, "initial_file", "BASE")) return false;
     
@@ -492,19 +493,21 @@ t_tag* create_tag(fs_t* filesystem,const char* file, const char* tag) {
     mkdir(logical_blocks_path, 0777);
     free(logical_blocks_path);
 
+    tag_struct =  _create_tag((char*)tag);
+
+    _file_add_tag(file_struct,tag_struct);
+
     // Crear metadata.config
     char* metadata_path = string_from_format("%s/metadata.config", path);
     FILE* meta = fopen(metadata_path, "w");
     if (meta) {
         fprintf(meta, "TAMAÑO=0\nBLOCKS=[]\nESTADO=WORK_IN_PROGRESS\n");
         fclose(meta);
+        tag_add_path_config(tag_struct, metadata_path);
     }
+    
     free(metadata_path);
     free(path);
-
-    tag_struct =  _create_tag((char*)tag);
-
-    _file_add_tag(file_struct,tag_struct);
 
     return tag_struct;
 }
@@ -531,28 +534,17 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
         return false;
     }
 
-
     //char* path_file_base = string_from_format("%s/%s", filesystem->paths.files_path, file_base);
-    tag_nuevo_struct = create_tag(filesystem, file_base, tag_nuevo_struct);
-    if (tag_nuevo_struct == NULL)
-    {
+    tag_nuevo_struct = create_tag(filesystem, file_base, tag_nuevo);
+
+    if (tag_nuevo_struct == NULL){
         return false;
     }
+
+    pthread_mutex_lock(&tag_referencia->mutex);
+    pthread_mutex_lock(&tag_nuevo_struct->mutex);
     
     char* tag_path = string_from_format("%s/%s/%s",filesystem->paths.files_path, file_base, tag_nuevo);
-
-    pthread_mutex_lock(&filesystem->mutex_disco_fisico);
-
-    t_list* bloques_fisicos_reservados = bitmap_get_free_blocks(filesystem->bitmap, tag_referencia->bloques_asignados);
-
-    if(bloques_fisicos_reservados == NULL){
-
-        loggear_error(logger,"No hay bloques físicos libres suficientes para duplicar la tag.");
-        pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
-    
-        return false;
-    }
-
 
     for (size_t i = 0; i < tag_referencia->bloques_asignados; i++)
     {
@@ -561,17 +553,46 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
         char* logical_block_path = create_logical_block(filesystem, file_base, tag_nuevo, i);
 
         if (logical_block_path == NULL){
-            pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+            pthread_mutex_unlock(&tag_nuevo_struct->mutex);
+            pthread_mutex_unlock(&tag_referencia->mutex);
             return false;
         }
+        
+        link(logical_block_path, direccion_bloque_logico);
+    }
 
-        _tag_add_block(tag_nuevo_struct, logical_block_path);
+    t_config* config_file_tag_referencia = config_create(tag_referencia->metadata_config_path);
 
-        int nro_bloque_fisico = (int)(intptr_t) list_get(bloques_fisicos_reservados, i);
-        char* path_physical_block = string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_fisico);
+    char* tam_tag_referencia = config_get_string_value(config_file_tag_referencia, "TAMAÑO");
+    char* lista_bloques_fisicos = config_get_string_value(config_file_tag_referencia, "BLOCKS");
 
-        link(logical_block_path, path_physical_block);
+    t_config * metadata_config_tag = config_create(tag_nuevo_struct->metadata_config_path); 
+    config_set_value(metadata_config_tag, "TAMAÑO", tam_tag_referencia);    
+    config_set_value(metadata_config_tag, "BLOCKS", lista_bloques_fisicos);
+    config_set_value(metadata_config_tag, "ESTADO", "WORK_IN_PROGRESS");
 
+
+    config_save(metadata_config_tag);
+    config_destroy(metadata_config_tag);
+    config_destroy(config_file_tag_referencia);
+
+    pthread_mutex_unlock(&tag_nuevo_struct->mutex);
+    pthread_mutex_unlock(&tag_referencia->mutex);
+
+        
+    /*
+    t_list* bloques_fisicos_reservados = bitmap_get_free_blocks(filesystem->bitmap, tag_referencia->bloques_asignados);
+
+    if (list_size(bloques_fisicos_reservados) == 0 ){
+
+        loggear_error(logger,"No hay bloques físicos libres suficientes para duplicar la tag.");
+    
+        return false;
+    }
+
+    */
+    
+        /*
         // Copiar el contenido del bloque lógico de referencia al nuevo
         FILE* src_file = fopen(direccion_bloque_logico, "rb");
         FILE* dest_file = fopen(logical_block_path, "wb");
@@ -593,15 +614,116 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
 
     }
 
-    list_destroy(bloques_fisicos_reservados);
+    if (list_size(bloques_fisicos_reservados) > 0){
+        list_destroy(bloques_fisicos_reservados);
+    }
+
     pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
-    
+    */
+    return true;
+}
+
+bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size){
+    t_file* file = _fs_get_file(filesystem, file_name);
+    if (file == NULL)
+    {
+        loggear_error(logger, "No existe el archivo base.");
+        return false;
+    }
+
+    t_tag* tag = _file_get_tag(file, tag_name);
+    if (tag == NULL)
+    {
+        loggear_error(logger, "El tag base no existe en el archivo.");
+        return false;
+    }
+
+    // TO DO: Agregar control para que no acepte truncate cuando el estado del config es COMMITED
+
+    int cantidad_necesaria = (size / filesystem->block_size) - tag->bloques_asignados;
+
+    if (tag->bloques_asignados == cantidad_necesaria) return true;
+
+    t_config * metadata_config = config_create(tag->metadata_config_path);
+    config_set_value(metadata_config, "TAMAÑO", string_itoa(size));
+
+    if (cantidad_necesaria > 0){    //Aumentar cantidad de bloques
+
+        char * bloque_fisico_inicial = string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, 0);
+
+        for (size_t i = 0; i < cantidad_necesaria; i++){
+
+            char* logical_block_path = create_logical_block(filesystem, file_name, tag_name, i);
+
+            if (logical_block_path == NULL){
+                config_destroy(metadata_config);
+                return false;
+            }
+
+            link(logical_block_path, bloque_fisico_inicial);
+
+            config_aux_push_value(metadata_config, "BLOCKS", "0");
+            free(logical_block_path);
+        }
+
+        free(bloque_fisico_inicial);
+
+    } else{     //Reducir la cantidad de bloques
+        int cantidad_a_reducir = cantidad_necesaria * -1;
+
+        t_list* indice_bloques_liberar = list_create();
+
+        while (cantidad_a_reducir > 0){
+            t_tag* tag = _file_get_tag(file, tag_name);
+            int posicion = list_size(tag->bloques_logicos) - 1;
+            char* bloque_logico_path = list_get(tag->bloques_logicos, posicion);
+
+            struct stat file_stat;
+            
+            if (unlink(bloque_logico_path) < 0){
+                loggear_error(logger, "Error al eliminar el bloque lógico");
+                config_destroy(metadata_config);
+                return;
+            }
+            
+            stat(bloque_logico_path, &file_stat);
+            
+            if (file_stat.st_nlink == 1){
+                //Es solo el directorio que apunta al inodo de bloque_logico_path, entonces lo libero en bitmap
+                char * posicion_bitmap = config_aux_get_value_at(metadata_config, "BLOCKS", posicion);
+                list_add(indice_bloques_liberar, posicion_bitmap);
+            }
+
+            list_remove(tag->bloques_logicos, posicion);
+
+            config_aux_remove_value_at(metadata_config, "BLOCKS", posicion);
+
+            cantidad_a_reducir--;
+        }
+
+        pthread_mutex_lock(&filesystem->mutex_disco_fisico);
+        for (int i = 0; i < list_size(indice_bloques_liberar); i++){
+            char* posicion_bitmap = list_get(indice_bloques_liberar, i);
+            bitmap_mark_free(filesystem->bitmap, atoi(posicion_bitmap));
+        } 
+        pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+        list_destroy_and_destroy_elements(indice_bloques_liberar, free);
+    }
+
+    config_save(metadata_config);
+    config_destroy(metadata_config);
+
     return true;
 }
 
 void _tag_add_block(t_tag* tag,const char* path){
     list_add(tag->bloques_logicos, strdup(path));
 }
+
+void tag_add_path_config(t_tag* tag,const char* path){
+    tag->metadata_config_path = strdup(path);
+}
+
 
 //_______________________________________CREADO_______________________________________//
 
@@ -687,6 +809,14 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     pthread_mutex_lock(&filesystem->mutex_disco_fisico);
 
     t_config* config_file = config_create(path_config);
+
+    if (strcmp(config_get_string_value(config_file, "ESTADO"), "COMMITED") == 0){
+        pthread_mutex_unlock(&tag->mutex);
+        pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+    
+        return true;
+    }
+
     t_config* hashes = config_create(filesystem->paths.blocks_hash_index_path);
 
     int tam = list_size(tag->bloques_logicos);
@@ -737,7 +867,7 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
         free(hash);
     }
     
-    config_set_value(config_file, "ESTADO", "COMMITTED");
+    config_set_value(config_file, "ESTADO", "COMMITED");
 
     config_save(config_file);
     config_save(hashes);

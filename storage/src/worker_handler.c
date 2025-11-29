@@ -117,6 +117,8 @@ bool create_file_call(args_operation_t* args) {
     char* file;
     char* tag;
 
+    loggear_info(logger, "## CREATE FILE: %s", file_tag);
+    
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
@@ -137,10 +139,14 @@ bool truncate_file_call(args_operation_t* args) {
     char* file_tag = buffer_read_string(args->buffer);
     char* file;
     char* tag;
-    int size = buffer_read_int32(args->buffer);
+    char* size = buffer_read_string(args->buffer);
+
+    loggear_info(logger, "## TRUNCATE: %s, %d, %s", file_tag, atoi(size), size);
     
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
+
+    truncate_file(filesystem, file, tag, atoi(size));
 
     // TO DO: TRUNCATE FILE
     t_buffer* buffer = buffer_create(0);
@@ -156,11 +162,14 @@ bool write_to_file_call(args_operation_t* args) {
     char* file_tag = buffer_read_string(args->buffer);
     char* file;
     char* tag;
-    int num_bloque = buffer_read_int32(args->buffer);
+    int num_bloque = atoi(buffer_read_string(args->buffer));
     char* data = buffer_read_string(args->buffer);
 
+    loggear_info(logger, "## WRITE FILE: %s, en bloque %d : %s", file_tag, num_bloque, data);
+    
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
+
 
     // TO DO: WRITE TO FILE
     t_buffer* buffer = buffer_create(0);
@@ -220,7 +229,7 @@ bool tag_file_call(args_operation_t* args) {
 
     bool res = duplicate_tag(filesystem, file_base, tag_base, tag_nuevo);
     
-    if(!res){
+    if (!res){
         response_type = OP_ERROR;
         message = "Error al duplicar el tag.";
     }
@@ -267,9 +276,21 @@ bool commit_file_call(args_operation_t* args) {
     free(file_tag);
     //TO DO: COMMIT FILE
 
+    op_code response_type = OP_OK;
+    char* message = NULL;
+
+    bool res = commit(filesystem, file, tag);
+    
     t_buffer* buffer = buffer_create(0);
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    if (!res){
+        response_type = OP_ERROR;
+        message = "Falló operación COMMIT";
+        buffer_add_string(buffer, message);
+    }
+
+
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 

@@ -40,6 +40,7 @@ typedef struct tag{
     char* name;
     int bloques_asignados;
     t_list* bloques_logicos; // Lista de char* (paths de bloques lógicos)
+    char * metadata_config_path;
     pthread_mutex_t mutex;
 } t_tag;
 
@@ -116,9 +117,8 @@ t_tag* create_tag(fs_t* filesystem,const char* file, const char* tag);
 bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_nuevo);
 void _tag_add_block(t_tag* tag,const char* path);
 
+void tag_add_path_config(t_tag* tag,const char* path);
 //_______________________________________CREADO_______________________________________//
-
-
 
 bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name);
 t_file* _create_file(char* name);
@@ -130,5 +130,6 @@ t_tag* _file_get_tag(t_file* file, const char* tag_name);
 t_file* _fs_get_file(fs_t* filesystem, const char* file_name);
 void _fs_add_file(fs_t* filesystem, t_file* file);
 bool commit(fs_t* filesystem, const char* file_name, const char* tag_name);
+bool truncate_file(fs_t * filesystem, char* file, char* tag, int size);
 
 #endif /* FS_H_ */
