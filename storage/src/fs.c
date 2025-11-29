@@ -349,7 +349,7 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
 
     // Obtener un bloque físico libre y crear un hard link
     int nro_bloque_libre = bitmap_get_free_block(filesystem->bitmap);
-    logical_block_path = create_logical_block(filesystem, file_name, tag_name, cant_bloques);
+    logical_block_path = create_logical_block(filesystem, file_name, tag_name, cant_bloques, nro_bloque_libre);
 
     if (logical_block_path == NULL){
         return false;
@@ -377,11 +377,12 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
     return true;
 }
 
-char* create_logical_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque){
-    char* logical_block_path = string_from_format("%s/%s/%s/logical_blocks/%06d.dat",filesystem->paths.files_path, file_name, tag_name, numero_bloque);
-    FILE* block_file = fopen(logical_block_path, "wb");
-    if (block_file) {
-        fclose(block_file);
+char* create_logical_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico, int numero_bloque_fisico){
+    char* logical_block_path = string_from_format("%s/%s/%s/logical_blocks/%06d.dat",filesystem->paths.files_path, file_name, tag_name, numero_bloque_logico);
+    char* physical_block_path = obtener_ruta_archivo_fisico(filesystem, numero_bloque_fisico);
+    int resultado = link(physical_block_path, logical_block_path);
+    free(physical_block_path);
+    if (resultado == 0) {
         t_tag * tag = _file_get_tag( _fs_get_file(filesystem, file_name), tag_name);
         tag->bloques_asignados += 1;
         _tag_add_block(tag, logical_block_path);
@@ -543,25 +544,23 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
 
     pthread_mutex_lock(&tag_referencia->mutex);
     pthread_mutex_lock(&tag_nuevo_struct->mutex);
+
+    t_config* config_file_tag_referencia = config_create(tag_referencia->metadata_config_path);
     
     char* tag_path = string_from_format("%s/%s/%s",filesystem->paths.files_path, file_base, tag_nuevo);
 
     for (size_t i = 0; i < tag_referencia->bloques_asignados; i++)
     {
-        char* direccion_bloque_logico = list_get(tag_referencia->bloques_logicos, i);
+        char* numero_bloque_fisico = config_aux_get_value_at(config_file_tag_referencia,"BLOCKS", i);
+        char* logical_block_path = create_logical_block(filesystem, file_base, tag_nuevo, i, atoi(numero_bloque_fisico));
 
-        char* logical_block_path = create_logical_block(filesystem, file_base, tag_nuevo, i);
-
+        free(numero_bloque_fisico);
         if (logical_block_path == NULL){
             pthread_mutex_unlock(&tag_nuevo_struct->mutex);
             pthread_mutex_unlock(&tag_referencia->mutex);
             return false;
         }
-        
-        link(logical_block_path, direccion_bloque_logico);
     }
-
-    t_config* config_file_tag_referencia = config_create(tag_referencia->metadata_config_path);
 
     char* tam_tag_referencia = config_get_string_value(config_file_tag_referencia, "TAMAÑO");
     char* lista_bloques_fisicos = config_get_string_value(config_file_tag_referencia, "BLOCKS");
@@ -653,14 +652,12 @@ bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size)
 
         for (size_t i = 0; i < cantidad_necesaria; i++){
 
-            char* logical_block_path = create_logical_block(filesystem, file_name, tag_name, i);
+            char* logical_block_path = create_logical_block(filesystem, file_name, tag_name, i, 0);
 
             if (logical_block_path == NULL){
                 config_destroy(metadata_config);
                 return false;
             }
-
-            link(logical_block_path, bloque_fisico_inicial);
 
             config_aux_push_value(metadata_config, "BLOCKS", "0");
             free(logical_block_path);
@@ -714,6 +711,10 @@ bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size)
     config_destroy(metadata_config);
 
     return true;
+}
+
+char* obtener_ruta_archivo_fisico(fs_t * filesystem, int numero_bloque_fisico){
+    return string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, numero_bloque_fisico);
 }
 
 void _tag_add_block(t_tag* tag,const char* path){
@@ -830,13 +831,14 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
         
         char* bloque_fisico_coincidente = config_get_string_value(hashes, hash);
 
-        if (bloque_fisico_coincidente == NULL){
+        if (bloque_fisico_coincidente == NULL){ // No existe bloque físico con ese hash, se usa el actual.
         
             char* nombre_bloque_fisico = string_from_format("block%04d.dat", atoi(nro_bloque_fisico));
  
             config_set_value(hashes, hash, nombre_bloque_fisico);
             free(nombre_bloque_fisico);
-        } else {
+
+        } else { // Existe bloque físico con ese hash, se hace deduplicación.
             int nro_bloque_fisico_viejo = atoi(nro_bloque_fisico);
 
             struct stat file_stat;
@@ -857,7 +859,7 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
             
             // Creamos el nuevo hard link al bloque físico ya existente (deduplicación).
             char* path_fisico = string_from_format("%s/%s", filesystem->paths.pysical_blocks_path, bloque_fisico_coincidente);
-            link(bloque_logico, path_fisico);
+            link(path_fisico, bloque_logico);
             free(path_fisico);
             
             int nro_bloque = get_block_number_from_name(bloque_fisico_coincidente);

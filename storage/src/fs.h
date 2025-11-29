@@ -104,7 +104,7 @@ void delete_recursive_mount(fs_t* filesystem);
 
 //_______________________________________CREADO_______________________________________//
 bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name);
-char* create_logical_block(fs_t* filesystem, char* file, char* tag, int numero_bloque);
+char* create_logical_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico, int numero_bloque_fisico);
 
 void formatear_disco(fs_t* filesystem);
 bool create_mount_point(fs_t* filesystem);
@@ -132,4 +132,6 @@ void _fs_add_file(fs_t* filesystem, t_file* file);
 bool commit(fs_t* filesystem, const char* file_name, const char* tag_name);
 bool truncate_file(fs_t * filesystem, char* file, char* tag, int size);
 
+
+char* obtener_ruta_archivo_fisico(fs_t * filesystem, int numero_bloque_fisico);
 #endif /* FS_H_ */
