@@ -451,12 +451,6 @@ bool create_mount_point(fs_t* filesystem){
 
 //_______________________________________TAG_______________________________________//
 
-void _delete_tag(t_tag* tag) {
-    free(tag->name);
-    pthread_mutex_destroy(&tag->mutex);
-    free(tag);
-}
-
 t_tag* _create_tag(char* name) {
     t_tag* tag = malloc(sizeof(t_tag));
     tag->name = strdup(name);
@@ -843,15 +837,14 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
 
             struct stat file_stat;
 
+            unlink(bloque_logico);
+
             if (stat(bloque_logico, &file_stat) == -1) {
                 loggear_error(logger, "No se pudo obtener stat de %s", bloque_logico);
                 // Aunque no se pudo hacer stat, intentamos desvincularlo de todas formas.
-                unlink(bloque_logico);
                 return false;
             }
-            
-            unlink(bloque_logico);
-
+           
             // Si era el último link, liberar el bloque físico en el bitmap.
             if (file_stat.st_nlink == 1) {
                 bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico_viejo);
@@ -881,4 +874,53 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
     
     return true;
+}
+
+bool delete_tag(fs_t* filesystem, char* file_name, char* tag_name){
+    t_file* file = _fs_get_file(filesystem, file_name);
+
+    if (file == NULL){
+        loggear_error(logger, "El archivo %s no existe en el sistema.", file_name);
+        return false;
+    }
+
+    t_tag* tag = _file_get_tag(file, tag_name);
+
+    if (tag == NULL){
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        return false;
+    }
+
+    pthread_mutex_lock(&tag->mutex);
+    //pthread_mutex_lock(&filesystem->mutex_disco_fisico);
+    
+    for(int i = 0; i < tag->bloques_asignados; i++){
+        char* bloque_logico = list_get(tag->bloques_logicos, i);
+
+        
+
+
+        struct stat file_stat;
+
+        unlink(bloque_logico);
+
+        if (stat(bloque_logico, &file_stat) == -1) {
+            loggear_error(logger, "No se pudo obtener stat de %s", bloque_logico);
+            return false;
+        }
+
+        if (file_stat.st_nlink == 1) {
+            bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico_viejo);
+        }   
+
+    }
+
+
+
+    // Si era el último link, liberar el bloque físico en el bitmap.
+    if (file_stat.st_nlink == 1) {
+        bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico_viejo);
+    }
+    
+
 }

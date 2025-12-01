@@ -111,10 +111,10 @@ bool create_mount_point(fs_t* filesystem);
 
 //_______________________________________TAG_______________________________________//
 
-void _delete_tag(t_tag* tag);
 t_tag* _create_tag(char* name);
 t_tag* create_tag(fs_t* filesystem,const char* file, const char* tag);
 bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_nuevo);
+bool delete_tag(fs_t* filesystem, char* file, char* tag);
 void _tag_add_block(t_tag* tag,const char* path);
 
 void tag_add_path_config(t_tag* tag,const char* path);
