@@ -11,6 +11,12 @@
 bool config_aux_add_value(t_config* config, char* key, char* value);
 
 /**
+ * Agrega un valor al final del array representado por la key indicada dentro del config,
+ * sin verificar si ya existe.
+ */
+bool config_aux_push_value(t_config* config, char* key, char* value);
+
+/**
  * Quita un valor del array representado por la key indicada dentro del config.
  * Devuelve true si el valor existía y fue eliminado.
  */

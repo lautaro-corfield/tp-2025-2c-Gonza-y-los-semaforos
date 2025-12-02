@@ -67,7 +67,9 @@ void* worker_handler(void* args) {
         args_op.worker_fd = worker_fd;
         args_op.buffer = paquete->buffer;
 
-        for (int i = 0; command_table[i].command != NULL; i++) {
+        int command_count = sizeof(command_table) / sizeof(command_entry_t);
+
+        for (int i = 0; i < command_count; i++) {
             if (command_table[i].command == instruccion) {
                 command_table[i].handler(&args_op);
                 break;
@@ -170,24 +172,26 @@ bool write_to_file_call(args_operation_t* args) {
     char* file;
     char* tag;
     int num_bloque = buffer_read_int32(args->buffer);
-    char* data = buffer_read_string(args->buffer);
+    
+    char* data = malloc(filesystem->block_size + 1);
+    buffer_read(args->buffer,data, filesystem->block_size);
+    data[filesystem->block_size] = '\0';
 
     loggear_info(logger, "## WRITE FILE: %s, en bloque %d : %s", file_tag, num_bloque, data);
     
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
-    // TO DO: WRITE TO FILE
     op_code response_type = OP_OK;
     t_buffer* buffer = buffer_create(0);
-    bool result = write_block(filesystem, file, tag, num_bloque);
+    bool result = write_block(filesystem, file, tag, num_bloque, data);
 
     if (!result){
         response_type = OP_ERROR;
         buffer_add_string(buffer, "Falló operación WRITE");
     }
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
@@ -207,21 +211,20 @@ bool read_from_file_call(args_operation_t* args) {
     free(file_tag);
 
 
-    char* lectura = read_file_block(filesystem, file, tag, num_bloque);
-
-    t_buffer* buffer = buffer_create(0);
-    buffer_add(buffer, content, tam_bloque);
-
+    char* lectura = read_block(filesystem, file, tag, num_bloque);
+    
     op_code response_type = OP_OK;
-    bool result = read_block(filesystem, file, tag, num_bloque);
-
-    if (!result){
+    t_buffer* buffer = buffer_create(0);
+    
+    if (lectura == NULL)
+    {
         response_type = OP_ERROR;
-        buffer_add_string(buffer, "Falló operación READ");
+        lectura = "Error leyendo bloque";
     }
+    
+    buffer_add_string(buffer, lectura);
 
-    free(content);
-    t_package *paquete = create_package(OP_OK, buffer);
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 

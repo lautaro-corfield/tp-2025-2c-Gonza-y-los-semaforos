@@ -132,8 +132,8 @@ t_file* _fs_get_file(fs_t* filesystem, const char* file_name);
 void _fs_add_file(fs_t* filesystem, t_file* file);
 bool commit(fs_t* filesystem, const char* file_name, const char* tag_name);
 bool truncate_file(fs_t * filesystem, char* file, char* tag, int size);
-bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico);
-bool read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico);
+bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico, char* data);
+char* read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico);
 
 char* obtener_ruta_archivo_fisico(fs_t * filesystem, int numero_bloque_fisico);
 #endif /* FS_H_ */
