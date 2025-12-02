@@ -120,13 +120,16 @@ bool create_file_call(args_operation_t* args) {
     
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
-
+    op_code response_type = OP_OK;
     bool result = create_file(filesystem, file, tag);
 
-    //TO DO: CREATE FILE
     t_buffer* buffer = buffer_create(0);
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación CREATE");
+    }
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
@@ -145,12 +148,17 @@ bool truncate_file_call(args_operation_t* args) {
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
-    truncate_file(filesystem, file, tag, atoi(size));
+    op_code response_type = OP_OK;
 
-    // TO DO: TRUNCATE FILE
+    bool result = truncate_file(filesystem, file, tag, atoi(size));
+
     t_buffer* buffer = buffer_create(0);
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación TRUNCATE");
+    }
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
     sleep(filesystem->retardo_operacion);
@@ -161,7 +169,7 @@ bool write_to_file_call(args_operation_t* args) {
     char* file_tag = buffer_read_string(args->buffer);
     char* file;
     char* tag;
-    int num_bloque = atoi(buffer_read_string(args->buffer));
+    int num_bloque = buffer_read_int32(args->buffer);
     char* data = buffer_read_string(args->buffer);
 
     loggear_info(logger, "## WRITE FILE: %s, en bloque %d : %s", file_tag, num_bloque, data);
@@ -169,9 +177,15 @@ bool write_to_file_call(args_operation_t* args) {
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
-
     // TO DO: WRITE TO FILE
+    op_code response_type = OP_OK;
     t_buffer* buffer = buffer_create(0);
+    bool result = write_block(filesystem, file, tag, num_bloque);
+
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación WRITE");
+    }
 
     t_package *paquete = create_package(OP_OK, buffer);
     send_package(args->worker_fd, paquete);
@@ -185,7 +199,7 @@ bool read_from_file_call(args_operation_t* args) {
     char* file_tag = buffer_read_string(args->buffer);
     char* file;
     char* tag;
-    uint32_t num_bloque = buffer_read_int32(args->buffer);
+    int num_bloque = buffer_read_int32(args->buffer);
 
     loggear_info(logger, "## READ FILE: %s, de bloque %d", file_tag, num_bloque);
     
@@ -196,6 +210,15 @@ bool read_from_file_call(args_operation_t* args) {
     char* content = calloc(tam_bloque, sizeof(char));
     t_buffer* buffer = buffer_create(0);
     buffer_add(buffer, content, tam_bloque);
+
+    op_code response_type = OP_OK;
+    bool result = read_block(filesystem, file, tag, num_bloque);
+
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación READ");
+    }
+
     free(content);
     t_package *paquete = create_package(OP_OK, buffer);
     send_package(args->worker_fd, paquete);
@@ -293,7 +316,7 @@ bool delete_file_call(args_operation_t* args) {
 
     op_code response_type = OP_OK;
 
-    bool result = delete_file(filesystem, file, tag);
+    bool result = delete_tag(filesystem, file, tag);
     t_buffer* buffer = buffer_create(0);
 
     if (!result){

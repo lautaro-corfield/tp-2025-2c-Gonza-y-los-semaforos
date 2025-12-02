@@ -454,7 +454,6 @@ bool create_mount_point(fs_t* filesystem){
 t_tag* _create_tag(char* name) {
     t_tag* tag = malloc(sizeof(t_tag));
     tag->name = strdup(name);
-    pthread_mutex_init(&tag->mutex, NULL);
     tag->bloques_asignados = 0;
     tag->bloques_logicos = list_create();
     return tag;
@@ -515,6 +514,8 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
         return false;
     }
 
+    pthread_mutex_lock(&file->mutex);
+
     t_tag* tag_referencia = _file_get_tag(file, tag_base);
     if (tag_referencia == NULL)
     {
@@ -536,9 +537,6 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
         return false;
     }
 
-    pthread_mutex_lock(&tag_referencia->mutex);
-    pthread_mutex_lock(&tag_nuevo_struct->mutex);
-
     t_config* config_file_tag_referencia = config_create(tag_referencia->metadata_config_path);
     
     char* tag_path = string_from_format("%s/%s/%s",filesystem->paths.files_path, file_base, tag_nuevo);
@@ -550,8 +548,7 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
 
         free(numero_bloque_fisico);
         if (logical_block_path == NULL){
-            pthread_mutex_unlock(&tag_nuevo_struct->mutex);
-            pthread_mutex_unlock(&tag_referencia->mutex);
+            pthread_mutex_unlock(&file->mutex);
             return false;
         }
     }
@@ -569,8 +566,7 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
     config_destroy(metadata_config_tag);
     config_destroy(config_file_tag_referencia);
 
-    pthread_mutex_unlock(&tag_nuevo_struct->mutex);
-    pthread_mutex_unlock(&tag_referencia->mutex);
+    pthread_mutex_unlock(&file->mutex);
 
         
     /*
@@ -685,7 +681,9 @@ bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size)
                 list_add(indice_bloques_liberar, posicion_bitmap);
             }
 
-            list_remove(tag->bloques_logicos, posicion);
+            char* path_logico = list_remove(tag->bloques_logicos, posicion);
+
+            free(path_logico);
 
             config_aux_remove_value_at(metadata_config, "BLOCKS", posicion);
 
@@ -745,6 +743,7 @@ bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name) 
 
 t_file* _create_file(char* name) {
     t_file* file = malloc(sizeof(t_file));
+    pthread_mutex_init(&file->mutex, NULL);
     file->name = strdup(name);
     file->tags = list_create();
     return file;
@@ -789,6 +788,9 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
         return false;
     }
 
+    pthread_mutex_lock(&file->mutex);
+    pthread_mutex_lock(&filesystem->mutex_disco_fisico);
+
     t_tag* tag = _file_get_tag(file, tag_name);
 
     if (tag == NULL)
@@ -800,13 +802,11 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     char* path_config = string_from_format("%s/%s/%s/metadata.config", filesystem->paths.files_path, file_name, tag_name);
     if (!path_config) return false;
 
-    pthread_mutex_lock(&tag->mutex);
-    pthread_mutex_lock(&filesystem->mutex_disco_fisico);
 
     t_config* config_file = config_create(path_config);
 
     if (strcmp(config_get_string_value(config_file, "ESTADO"), "COMMITED") == 0){
-        pthread_mutex_unlock(&tag->mutex);
+        pthread_mutex_unlock(&file->mutex);
         pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
     
         return true;
@@ -836,14 +836,14 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
             int nro_bloque_fisico_viejo = atoi(nro_bloque_fisico);
 
             struct stat file_stat;
-
-            unlink(bloque_logico);
-
+        
             if (stat(bloque_logico, &file_stat) == -1) {
                 loggear_error(logger, "No se pudo obtener stat de %s", bloque_logico);
                 // Aunque no se pudo hacer stat, intentamos desvincularlo de todas formas.
                 return false;
             }
+
+            unlink(bloque_logico);
            
             // Si era el último link, liberar el bloque físico en el bitmap.
             if (file_stat.st_nlink == 1) {
@@ -870,7 +870,7 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     config_destroy(hashes);
     free(path_config);
 
-    pthread_mutex_unlock(&tag->mutex);
+    pthread_mutex_unlock(&file->mutex);
     pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
     
     return true;
@@ -891,36 +891,165 @@ bool delete_tag(fs_t* filesystem, char* file_name, char* tag_name){
         return false;
     }
 
-    pthread_mutex_lock(&tag->mutex);
-    //pthread_mutex_lock(&filesystem->mutex_disco_fisico);
-    
-    for(int i = 0; i < tag->bloques_asignados; i++){
-        char* bloque_logico = list_get(tag->bloques_logicos, i);
+    pthread_mutex_lock(&file->mutex);
+    t_tag* tag_eliminado = file_remove_tag(file, tag_name);
+    pthread_mutex_unlock(&file->mutex);
 
-        
+    pthread_mutex_lock(&filesystem->mutex_disco_fisico);
 
+    char* path_config = string_from_format("%s/%s/%s/metadata.config", filesystem->paths.files_path, file_name, tag_name);
+    if (!path_config) return false;
+
+    t_config* config_file = config_create(path_config);    
+
+    int tam = list_size(tag_eliminado->bloques_logicos);
+    for(int i = 0; i < tam; i++){
+        char* nro_bloque_fisico = config_aux_get_value_at(config_file, "BLOCKS", i);
+        char* bloque_logico = list_get(tag_eliminado->bloques_logicos, i);
 
         struct stat file_stat;
 
-        unlink(bloque_logico);
-
         if (stat(bloque_logico, &file_stat) == -1) {
             loggear_error(logger, "No se pudo obtener stat de %s", bloque_logico);
+            pthread_mutex_unlock(&file->mutex);
             return false;
         }
 
-        if (file_stat.st_nlink == 1) {
-            bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico_viejo);
-        }   
+        //Elimino el archivo lógico (hardlink físico)
+        unlink(bloque_logico);
 
+        if (file_stat.st_nlink == 1) {
+            bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico);
+        }
     }
 
+    list_destroy_and_destroy_elements(tag_eliminado->bloques_logicos, free);
+        
+    pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+
+    unlink(tag_eliminado->metadata_config_path);
+
+    char * tag_folder = string_from_format("%s/%s/%s", filesystem->paths.files_path, file_name, tag_name);    
+
+    char* logical_blocks_folder = string_from_format("%s/logical_blocks", tag_folder);
+
+    if (rmdir(logical_blocks_folder) == -1) {
+        loggear_error(logger, "No se pudo eliminar carpeta logical_blocks de tag %s", tag_eliminado->name);
+        false;
+    }
+
+    if (rmdir(tag_folder) == -1) {
+        loggear_error(logger, "No se pudo eliminar carpeta de tag %s", tag_eliminado->name);
+        false;
+    }
+
+    free(tag_eliminado);
+    free(path_config);
+
+    free(logical_blocks_folder);
+    free(tag_folder);
+    return true;
+}
+
+bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico){
+    t_file* file = _fs_get_file(filesystem, file_name);
+
+    if (file == NULL){
+        loggear_error(logger, "El archivo %s no existe en el sistema.", file_name);
+        return false;
+    }
+
+    t_tag* tag = _file_get_tag(file, tag_name);
+
+    if (tag == NULL){
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        return false;
+    }
+
+    char* path_config = string_from_format("%s/%s/%s/metadata.config", filesystem->paths.files_path, file_name, tag_name);
+    if (!path_config) return false;
+
+    t_config* config_file = config_create(path_config);
+
+    if (strcmp(config_get_string_value(config_file, "ESTADO"), "COMMITED") == 0){
+        loggear_error(logger, "## WRITE NO PERMITIDO %s:%s se encuentra COMMITED", file_name, tag_name);
+        return false;
+    }
+
+    char* path_bloque_logico = list_get(tag->bloques_logicos, numero_bloque_logico);
+
+    if (path_bloque_logico == NULL){
+        loggear_error(logger, "Bloque %d no encontrado en %s:%s", numero_bloque_logico, file_name, tag_name);
+        return false;
+    }
+}
+
+bool read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico){
+    t_file* file = _fs_get_file(filesystem, file_name);
+
+    if (file == NULL){
+        loggear_error(logger, "El archivo %s no existe en el sistema.", file_name);
+        return false;
+    }
+
+    t_tag* tag = _file_get_tag(file, tag_name);
+
+    if (tag == NULL){
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        return false;
+    }
+
+    char* path_bloque_logico = list_get(tag->bloques_asignados, numero_bloque_logico);
+
+    //Obtengo bloque físico, como los bloques lógicos son hardlinks al físico: 
+
+    pthread_mutex_lock(&filesystem->mutex_disco_fisico);
+    pthread_mutex_lock(&file->mutex);
 
 
-    // Si era el último link, liberar el bloque físico en el bitmap.
-    if (file_stat.st_nlink == 1) {
-        bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico_viejo);
+    FILE *f = fopen(path_bloque_logico, "rb");
+    if (!f) {
+        pthread_mutex_unlock(&file->mutex);
+        pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+        loggear_error(logger, "No se pudo abrir archivo %s:%s", file_name, tag_name);
+        return false;
+    }
+
+    // Ir al final para saber el tamaño
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    rewind(f);  // volver a inicio
+
+    // Reservar buffer para todo el archivo (+1 si quieres terminarlo en '\0')
+    char *buffer = malloc(size + 1);
+    if (!buffer) {
+        pthread_mutex_unlock(&file->mutex);
+        pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+        loggear_error(logger, "No hay memoria para leer archivo %s:%s", file_name, tag_name);
+        fclose(f);
+        return false;
     }
     
+    // Leer todo
+    size_t read_bytes = fread(buffer, 1, size, f);
 
+    buffer[read_bytes] = '\0';
+
+    // Cerrar archivo
+    fclose(f);
+
+    loggear_info("##<QUERY_ID> - Bloque Lógico Leído %s:%s - Número de Bloque: %d", file_name, tag_name, numero_bloque_logico);
+
+    pthread_mutex_unlock(&file->mutex);
+    pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+
+    // Liberar memoria  
+    free(path_bloque_logico);
+    free(buffer);
+}
+
+t_tag* file_remove_tag(t_file* file, const char* tag_name){
+    t_tag* tag_a_eliminar = _file_get_tag(file, tag_name);
+    list_remove_element(file->tags, tag_a_eliminar);
+    return tag_a_eliminar;
 }

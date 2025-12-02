@@ -34,6 +34,7 @@ typedef struct paths{
 typedef struct file{
     char* name;
     t_list* tags;
+    pthread_mutex_t mutex;
 } t_file;
 
 typedef struct tag{
@@ -41,7 +42,6 @@ typedef struct tag{
     int bloques_asignados;
     t_list* bloques_logicos; // Lista de char* (paths de bloques lógicos)
     char * metadata_config_path;
-    pthread_mutex_t mutex;
 } t_tag;
 
 typedef struct filesystem{
@@ -118,6 +118,7 @@ bool delete_tag(fs_t* filesystem, char* file, char* tag);
 void _tag_add_block(t_tag* tag,const char* path);
 
 void tag_add_path_config(t_tag* tag,const char* path);
+t_tag* file_remove_tag(t_file* file, const char* tag_name);
 //_______________________________________CREADO_______________________________________//
 
 bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name);
@@ -131,7 +132,8 @@ t_file* _fs_get_file(fs_t* filesystem, const char* file_name);
 void _fs_add_file(fs_t* filesystem, t_file* file);
 bool commit(fs_t* filesystem, const char* file_name, const char* tag_name);
 bool truncate_file(fs_t * filesystem, char* file, char* tag, int size);
-
+bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico);
+bool read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico);
 
 char* obtener_ruta_archivo_fisico(fs_t * filesystem, int numero_bloque_fisico);
 #endif /* FS_H_ */
