@@ -22,6 +22,7 @@ extern t_logger * logger;
 
 t_bitmap* create_bitmap(const char* bitmap_path, int num_bits);
 t_bitmap* init_bitmap(const char* bitmap_path, int num_bits);
+t_list* bitmap_get_free_blocks(t_bitmap* bitmap, int num_blocks);
 
 int bitmap_get_free_block(t_bitmap* bitmap);
 

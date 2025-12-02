@@ -7,7 +7,6 @@ command_entry_t command_table[] = {
     { WRITE, write_to_file_call },
     { READ, read_from_file_call },
     { TAG, tag_file_call },
-    { FLUSH, flush_file_call },
     { COMMIT, commit_file_call },
     { DELETE, delete_file_call }
 };
@@ -117,15 +116,20 @@ bool create_file_call(args_operation_t* args) {
     char* file;
     char* tag;
 
+    loggear_info(logger, "## CREATE FILE: %s", file_tag);
+    
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
+    op_code response_type = OP_OK;
+    bool result = create_file(filesystem, file, tag);
 
-    create_file(filesystem, file, tag);
-
-    //TO DO: CREATE FILE
     t_buffer* buffer = buffer_create(0);
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación CREATE");
+    }
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
@@ -137,15 +141,24 @@ bool truncate_file_call(args_operation_t* args) {
     char* file_tag = buffer_read_string(args->buffer);
     char* file;
     char* tag;
-    int size = buffer_read_int32(args->buffer);
+    char* size = buffer_read_string(args->buffer);
+
+    loggear_info(logger, "## TRUNCATE: %s, %d, %s", file_tag, atoi(size), size);
     
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
-    // TO DO: TRUNCATE FILE
-    t_buffer* buffer = buffer_create(0);
+    op_code response_type = OP_OK;
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    bool result = truncate_file(filesystem, file, tag, atoi(size));
+
+    t_buffer* buffer = buffer_create(0);
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación TRUNCATE");
+    }
+
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
     sleep(filesystem->retardo_operacion);
@@ -159,20 +172,22 @@ bool write_to_file_call(args_operation_t* args) {
     int num_bloque = buffer_read_int32(args->buffer);
     char* data = buffer_read_string(args->buffer);
 
+    loggear_info(logger, "## WRITE FILE: %s, en bloque %d : %s", file_tag, num_bloque, data);
+    
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
-    bool write_ok = write_file_block(filesystem, file, tag, num_bloque, data);
-    free(data);
-
+    // TO DO: WRITE TO FILE
     op_code response_type = OP_OK;
     t_buffer* buffer = buffer_create(0);
+    bool result = write_block(filesystem, file, tag, num_bloque);
 
-    if (!write_ok) {
+    if (!result){
         response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación WRITE");
     }
 
-    t_package *paquete = create_package(response_type, buffer);
+    t_package *paquete = create_package(OP_OK, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
@@ -186,6 +201,8 @@ bool read_from_file_call(args_operation_t* args) {
     char* tag;
     int num_bloque = buffer_read_int32(args->buffer);
 
+    loggear_info(logger, "## READ FILE: %s, de bloque %d", file_tag, num_bloque);
+    
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
@@ -193,26 +210,18 @@ bool read_from_file_call(args_operation_t* args) {
     char* lectura = read_file_block(filesystem, file, tag, num_bloque);
 
     t_buffer* buffer = buffer_create(0);
-    op_code cod_res = OP_OK;
+    buffer_add(buffer, content, tam_bloque);
 
-    if (lectura == NULL)
-    {
-        cod_res = OP_ERROR;
-        char* msg_error = "Error al leer el bloque solicitado.";
-        buffer_add_string(buffer, msg_error);
-    } else if (strcmp(lectura, "Un mensaje de error") == 0) //Si la lectura devuelve un mensaje de error
-    {
-        cod_res = OP_ERROR;
-        buffer_add_string(buffer, lectura);
-        free(lectura);
+    op_code response_type = OP_OK;
+    bool result = read_block(filesystem, file, tag, num_bloque);
+
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación READ");
     }
-    else if (lectura != NULL)
-    {
-        buffer_add_string(buffer, lectura);
-        free(lectura);
-    }
-    
-    t_package *paquete = create_package(cod_res, buffer);
+
+    free(content);
+    t_package *paquete = create_package(OP_OK, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
@@ -232,6 +241,8 @@ bool tag_file_call(args_operation_t* args) {
     char* file_nuevo;
     char* tag_nuevo;
 
+    loggear_info(logger, "## TAG FILE: %s, nuevo tag %s", file_tag_base, file_tag_nuevo);
+
     split_by_colon(file_tag_nuevo, &file_nuevo, &tag_nuevo);
     free(file_tag_nuevo);
 
@@ -241,12 +252,11 @@ bool tag_file_call(args_operation_t* args) {
     if(strcmp(file_base, file_nuevo) != 0){
         response_type = OP_ERROR;
         message = "El file del tag nuevo debe ser igual al del tag base.";
-
     }
 
     bool res = duplicate_tag(filesystem, file_base, tag_base, tag_nuevo);
     
-    if(!res){
+    if (!res){
         response_type = OP_ERROR;
         message = "Error al duplicar el tag.";
     }
@@ -266,23 +276,6 @@ bool tag_file_call(args_operation_t* args) {
     return true;
 }
 
-bool flush_file_call(args_operation_t* args) {
-    char* file_tag = buffer_read_string(args->buffer);
-    char* file;
-    char* tag;
-
-    split_by_colon(file_tag, &file, &tag);
-    free(file_tag);
-    //TO DO: FLUSH FILE
-    t_buffer* buffer = buffer_create(0);
-
-    t_package *paquete = create_package(OP_OK, buffer);
-    send_package(args->worker_fd, paquete);
-    destroy_package(paquete);
-
-    sleep(filesystem->retardo_operacion);
-    return true;
-}
 
 bool commit_file_call(args_operation_t* args) {
     char* file_tag = buffer_read_string(args->buffer);
@@ -291,11 +284,22 @@ bool commit_file_call(args_operation_t* args) {
 
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
-    //TO DO: COMMIT FILE
 
+    op_code response_type = OP_OK;
+    char* message = NULL;
+
+    bool res = commit(filesystem, file, tag);
+    
     t_buffer* buffer = buffer_create(0);
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    if (!res){
+        response_type = OP_ERROR;
+        message = "Falló operación COMMIT";
+        buffer_add_string(buffer, message);
+    }
+
+
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
@@ -310,15 +314,21 @@ bool delete_file_call(args_operation_t* args) {
 
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
-    
-    //TO DO: DELETE FILE
+
+    op_code response_type = OP_OK;
+
+    bool result = delete_tag(filesystem, file, tag);
     t_buffer* buffer = buffer_create(0);
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    if (!result){
+        response_type = OP_ERROR;
+        buffer_add_string(buffer, "Falló operación DELETE");
+    }
+
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
     
     sleep(filesystem->retardo_operacion);
     return true;
 }
-

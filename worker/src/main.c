@@ -256,6 +256,8 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
 
             bool resultado = pedir_frames_storage(res, file_tag, *numero_pagina);
             if (!resultado) return false;
+
+            // Deberiamos escribir a medida que pidamos frames ?
         }
 
         list_destroy(paginas_file);

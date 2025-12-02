@@ -41,7 +41,7 @@ typedef struct tag{
     char* name;
     int bloques_asignados;
     t_list* bloques_logicos; // Lista de char* (paths de bloques lógicos)
-    pthread_mutex_t mutex;
+    char * metadata_config_path;
 } t_tag;
 
 typedef struct filesystem{
@@ -104,22 +104,22 @@ void delete_recursive_mount(fs_t* filesystem);
 
 //_______________________________________CREADO_______________________________________//
 bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name);
-char* create_logical_block(fs_t* filesystem, char* file, char* tag, int numero_bloque);
+char* create_logical_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico, int numero_bloque_fisico);
 
 void formatear_disco(fs_t* filesystem);
 bool create_mount_point(fs_t* filesystem);
 
 //_______________________________________TAG_______________________________________//
 
-void _delete_tag(t_tag* tag);
 t_tag* _create_tag(char* name);
 t_tag* create_tag(fs_t* filesystem,const char* file, const char* tag);
 bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_nuevo);
+bool delete_tag(fs_t* filesystem, char* file, char* tag);
 void _tag_add_block(t_tag* tag,const char* path);
 
+void tag_add_path_config(t_tag* tag,const char* path);
+t_tag* file_remove_tag(t_file* file, const char* tag_name);
 //_______________________________________CREADO_______________________________________//
-
-
 
 bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name);
 t_file* _create_file(char* name);
@@ -131,8 +131,9 @@ t_tag* _file_get_tag(t_file* file, const char* tag_name);
 t_file* _fs_get_file(fs_t* filesystem, const char* file_name);
 void _fs_add_file(fs_t* filesystem, t_file* file);
 bool commit(fs_t* filesystem, const char* file_name, const char* tag_name);
+bool truncate_file(fs_t * filesystem, char* file, char* tag, int size);
+bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico);
+bool read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico);
 
-char* read_file_block(fs_t* filesystem, char* file_name, char* tag_name, int num_bloque);
-bool write_file_block(fs_t* filesystem, char* file_name, char* tag_name, int num_bloque, char* data);
-
+char* obtener_ruta_archivo_fisico(fs_t * filesystem, int numero_bloque_fisico);
 #endif /* FS_H_ */
