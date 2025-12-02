@@ -162,10 +162,17 @@ bool write_to_file_call(args_operation_t* args) {
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
-    // TO DO: WRITE TO FILE
+    bool write_ok = write_file_block(filesystem, file, tag, num_bloque, data);
+    free(data);
+
+    op_code response_type = OP_OK;
     t_buffer* buffer = buffer_create(0);
 
-    t_package *paquete = create_package(OP_OK, buffer);
+    if (!write_ok) {
+        response_type = OP_ERROR;
+    }
+
+    t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
@@ -177,16 +184,35 @@ bool read_from_file_call(args_operation_t* args) {
     char* file_tag = buffer_read_string(args->buffer);
     char* file;
     char* tag;
+    int num_bloque = buffer_read_int32(args->buffer);
 
     split_by_colon(file_tag, &file, &tag);
     free(file_tag);
 
-    int tam_bloque = filesystem->block_size;
-    char* content = calloc(tam_bloque, sizeof(char));
+
+    char* lectura = read_file_block(filesystem, file, tag, num_bloque);
+
     t_buffer* buffer = buffer_create(0);
-    buffer_add(buffer, content, tam_bloque);
-    free(content);
-    t_package *paquete = create_package(OP_OK, buffer);
+    op_code cod_res = OP_OK;
+
+    if (lectura == NULL)
+    {
+        cod_res = OP_ERROR;
+        char* msg_error = "Error al leer el bloque solicitado.";
+        buffer_add_string(buffer, msg_error);
+    } else if (strcmp(lectura, "Un mensaje de error") == 0) //Si la lectura devuelve un mensaje de error
+    {
+        cod_res = OP_ERROR;
+        buffer_add_string(buffer, lectura);
+        free(lectura);
+    }
+    else if (lectura != NULL)
+    {
+        buffer_add_string(buffer, lectura);
+        free(lectura);
+    }
+    
+    t_package *paquete = create_package(cod_res, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 

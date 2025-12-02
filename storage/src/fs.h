@@ -34,6 +34,7 @@ typedef struct paths{
 typedef struct file{
     char* name;
     t_list* tags;
+    pthread_mutex_t mutex;
 } t_file;
 
 typedef struct tag{
@@ -130,5 +131,8 @@ t_tag* _file_get_tag(t_file* file, const char* tag_name);
 t_file* _fs_get_file(fs_t* filesystem, const char* file_name);
 void _fs_add_file(fs_t* filesystem, t_file* file);
 bool commit(fs_t* filesystem, const char* file_name, const char* tag_name);
+
+char* read_file_block(fs_t* filesystem, char* file_name, char* tag_name, int num_bloque);
+bool write_file_block(fs_t* filesystem, char* file_name, char* tag_name, int num_bloque, char* data);
 
 #endif /* FS_H_ */

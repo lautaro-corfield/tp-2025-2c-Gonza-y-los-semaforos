@@ -750,3 +750,107 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     
     return true;
 }
+
+char* read_file_block(fs_t* filesystem, char* file_name, char* tag_name, int num_bloque){
+    t_file* file = _fs_get_file(filesystem, file_name);
+
+    if (file == NULL)
+    {
+        loggear_error(logger, "El archivo %s no existe en el sistema.", file_name);
+        return NULL;
+    }
+
+    pthread_mutex_lock(&file->mutex);
+
+    t_tag* tag = _file_get_tag(file, tag_name);
+
+    if (tag == NULL)
+    {
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        pthread_mutex_unlock(&tag->mutex);
+        return NULL;
+    }
+
+    if (num_bloque < 0 || num_bloque >= tag->bloques_asignados)
+    {
+        loggear_error(logger, "El número de bloque %d es inválido para la tag %s del archivo %s.", num_bloque, tag_name, file_name);
+        pthread_mutex_unlock(&tag->mutex);
+        return NULL;
+    }
+
+    char* bloque_logico_path = list_get(tag->bloques_logicos, num_bloque);
+    FILE* bloque_logico_file = fopen(bloque_logico_path, "rb");
+    if (!bloque_logico_file)
+    {
+        loggear_error(logger, "No se pudo abrir el bloque lógico %s para lectura.", bloque_logico_path);
+        pthread_mutex_unlock(&tag->mutex);
+        return NULL;
+    }
+
+    char * buffer = malloc(filesystem->block_size + 1);
+    size_t read_bytes = fread(buffer, 1, filesystem->block_size, bloque_logico_file);
+    if (read_bytes != filesystem->block_size){
+        loggear_error(logger, "Error al leer el bloque lógico %s.", bloque_logico_path);
+        fclose(bloque_logico_file);
+        free(buffer);
+        pthread_mutex_unlock(&tag->mutex);
+        return NULL;
+    }
+
+    fclose(bloque_logico_file);
+    pthread_mutex_unlock(&tag->mutex);
+
+    buffer[read_bytes] = '\0'; //Agrego fin de cadena
+
+    return buffer;
+}
+
+bool write_file_block(fs_t* filesystem, char* file_name, char* tag_name, int num_bloque, char* data){
+    t_file* file = _fs_get_file(filesystem, file_name);
+
+    if (file == NULL)
+    {
+        loggear_error(logger, "El archivo %s no existe en el sistema.", file_name);
+        return false;
+    }
+
+    pthread_mutex_lock(&file->mutex);
+
+    t_tag* tag = _file_get_tag(file, tag_name);
+
+    if (tag == NULL)
+    {
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        pthread_mutex_unlock(&tag->mutex);
+        return false;
+    }
+
+    if (num_bloque < 0 || num_bloque >= tag->bloques_asignados)
+    {
+        loggear_error(logger, "El número de bloque %d es inválido para la tag %s del archivo %s.", num_bloque, tag_name, file_name);
+        pthread_mutex_unlock(&tag->mutex);
+        return false;
+    }
+
+    char* bloque_logico_path = list_get(tag->bloques_logicos, num_bloque);
+    FILE* bloque_logico_file = fopen(bloque_logico_path, "wb");
+    if (!bloque_logico_file)
+    {
+        loggear_error(logger, "No se pudo abrir el bloque lógico %s para escritura.", bloque_logico_path);
+        pthread_mutex_unlock(&tag->mutex);
+        return false;
+    }
+
+    size_t written_bytes = fwrite(data, 1, filesystem->block_size, bloque_logico_file);
+    if (written_bytes != filesystem->block_size){
+        loggear_error(logger, "Error al escribir en el bloque lógico %s.", bloque_logico_path);
+        fclose(bloque_logico_file);
+        pthread_mutex_unlock(&tag->mutex);
+        return false;
+    }
+
+    fclose(bloque_logico_file);
+    pthread_mutex_unlock(&tag->mutex);
+
+    return true;
+}
