@@ -40,7 +40,6 @@ int main(int argc, char* argv[]) {
     }
     
     char* puerto_escucha = config_get_string_value(config, KEY_PUERTO_ESCUCHA);
-    char* tam_bloque = config_get_string_value(config, KEY_TAMANIO_BLOQUE);
 
     int server_fd = iniciar_servidor(NULL, puerto_escucha);
     if (server_fd < 0) {
@@ -64,7 +63,7 @@ int main(int argc, char* argv[]) {
         t_nuevo_cliente* cliente = esperar_handshake(*cliente_fd);
 
         // Enviamos hansdhake OK al Worker
-        confirm_handshake_worker(*cliente_fd, tam_bloque);
+        confirm_handshake_worker(*cliente_fd, filesystem->block_size);
         
         if (cliente == NULL) {
             loggear_error(logger, "Fallo al recibir paquete");
@@ -126,10 +125,10 @@ bool inicializar(int argc, char* argv[]) {
     return true;
 }
 
-void confirm_handshake_worker(int worker_fd, char* tam_bloque){
+void confirm_handshake_worker(int worker_fd, int tam_bloque){
     t_buffer* buffer = buffer_create(0);
     t_package* paquete_handshake_ok = create_package(HANDSHAKE_OK, buffer);
-    buffer_add_string(buffer, tam_bloque);
+    buffer_add_int32(buffer, tam_bloque);
     send_package(worker_fd, paquete_handshake_ok);
     destroy_package(paquete_handshake_ok);
 }

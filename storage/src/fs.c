@@ -1032,7 +1032,6 @@ char* read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_b
 
     pthread_mutex_unlock(&file->mutex);
     
-    loggear_info(logger,"##<QUERY_ID> - Bloque Lógico Leído %s:%s - Número de Bloque: %d", file_name, tag_name, numero_bloque_logico);
 
     return buffer;
 }

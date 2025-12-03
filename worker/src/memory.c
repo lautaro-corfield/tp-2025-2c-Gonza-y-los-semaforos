@@ -46,7 +46,7 @@ t_memoria* inicializar_memoria(worker_resources_t *res, int tamanio_total) {
 bool cumple_file_tag(t_frame* pagina, void* param) {
     filtro_file_tag_param* p = (filtro_file_tag_param*) param;
     if (pagina->file_tag == NULL) return false;
-    return string_contains(pagina->file_tag, p->file_tag);
+    return strcmp(pagina->file_tag, p->file_tag) == 0;
 }
 
 bool _modificada(t_frame* pagina) {
@@ -85,6 +85,7 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
     }
 
     t_buffer* buffer = buffer_create(0);
+    buffer_add_int32(buffer, res->ejecutando_qc_id);
     buffer_add_string(buffer, file_tag);
     buffer_add_int32(buffer, numero_pagina_solicitada);
 
@@ -121,12 +122,12 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
                 numero_pagina_solicitada,
                 file_tag
             );
-
             frame_victima->numero_pagina = numero_pagina_solicitada;
             frame_victima->file_tag = file_tag;
             frame_victima->modificada = false;
             frame_victima->en_uso = true;
             frame_victima->ultima_referencia = time(NULL);
+
             buffer_read(paquete->buffer, frame_victima->data, frame_victima->tamanio_frame);
             return true;
         case OP_ERROR:
@@ -139,11 +140,11 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
 bool enviar_pagina_storage(worker_resources_t* res, t_frame* pagina){
     if (pagina->file_tag == NULL){
         loggear_error(res->base.logger, "Error al enviar página al storage. La página no tiene file_tag.");
-        return;
+        return false;
     }
 
     t_buffer* buffer = buffer_create(0);
-
+    buffer_add_int32(buffer, res->ejecutando_qc_id);
     buffer_add_string(buffer, pagina->file_tag);
     buffer_add_int32(buffer, pagina->numero_pagina);
     buffer_add(buffer, pagina->data, pagina->tamanio_frame);
@@ -156,8 +157,15 @@ bool enviar_pagina_storage(worker_resources_t* res, t_frame* pagina){
 
 t_frame* ejecutar_algoritmo_desalojo(worker_resources_t* res){
     char * algoritmo = config_get_string_value(res->base.config, KEY_ALGORITMO_REEMPLAZO);
-    if (strcmp(algoritmo, "LRU") == 0) return reemplazo_lru();
-    if (strcmp(algoritmo, "CLOCK-M") == 0) return reemplazo_clock_modificado();
+
+    if (strcmp(algoritmo, "LRU") == 0){
+        return reemplazo_lru();
+    }
+    if (strcmp(algoritmo, "CLOCK-M") == 0){
+        return reemplazo_clock_modificado();
+    }
+    loggear_error(res->base.logger, "Algoritmo de desalojo no reconocido.");
+    return NULL;
 }
 
 t_frame* reemplazo_lru(){

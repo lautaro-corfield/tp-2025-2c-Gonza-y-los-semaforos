@@ -20,7 +20,7 @@
 typedef struct {
     int fd;
     bool* interruption_flag;
-    char* motivo;
+    char** motivo;
 } interruption_args_t;
 
 typedef struct{
@@ -37,14 +37,14 @@ qc_t * inicializar_qc(t_buffer* data, t_logger *logger);
 t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger);
 t_instruccion* obtener_siguiente_instruccion(qc_t* qc,t_logger *logger);
 
-void realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger);
+bool realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger);
+bool realizar_handshake_storage(worker_resources_t * res);
+bool realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logger);
 void liberar_recursos(worker_resources_t* res);
-void realizar_handshake_storage(worker_resources_t * res);
-void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logger);
 
 void set_interruption(void* args);
 void send_to_storage(int storage_fd, t_buffer* buffer);
-void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, const char* motivo_interrupcion);
+void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, char* motivo_interrupcion);
 void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger);
 void qc_destroy(qc_t * qc);
 void instruccion_destroy(t_instruccion* inst);
