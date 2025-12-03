@@ -8,6 +8,9 @@ static bool starts_with(const char* text, const char* prefix);
 
 fs_t* filesystem;
 
+int cantidad_workers;
+pthread_mutex_t mutex_workers;
+
 t_logger * logger;
 t_config * config;
 int server_fd;
@@ -122,6 +125,8 @@ bool inicializar(int argc, char* argv[]) {
         return false;
     }
     
+    cantidad_workers = 0;
+    pthread_mutex_init(&mutex_workers, NULL);
 
     return true;
 }
@@ -138,6 +143,8 @@ void liberar_recursos() {
     liberar_conexion(server_fd);
     if (config) config_destroy(config);
     if (logger) logger_destroy(logger);
+    pthread_mutex_destroy(&mutex_workers);
+    fs_destroy(filesystem);
 }
 
 static char* build_mount_point(const char* relative_path) {

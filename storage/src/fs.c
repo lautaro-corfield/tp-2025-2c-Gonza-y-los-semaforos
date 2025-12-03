@@ -15,6 +15,14 @@ static int get_block_number_from_name(const char* block_filename) {
     return -1; 
 }
 
+void fs_destroy(fs_t* filesystem){
+    //delete_recursive_mount(filesystem); No se debe eliminar archivos, sino solo liberar memoria
+    bitmap_destroy(filesystem->bitmap);
+    list_destroy_and_destroy_elements(filesystem->files, _file_destroy);
+    pthread_mutex_destroy(&filesystem->mutex_disco_fisico);
+    free(filesystem);
+}
+
 fs_t* fs_init(char* mount_path, bool fresh_start) {
     
     paths_t paths;
@@ -450,6 +458,13 @@ bool create_mount_point(fs_t* filesystem){
 
 
 //_______________________________________TAG_______________________________________//
+void _tag_destroy(void* tag_ptr) {
+    t_tag* tag = (t_tag*)tag_ptr;
+    list_destroy_and_destroy_elements(tag->bloques_logicos, free);
+    free(tag->name);
+    free(tag->metadata_config_path);
+    free(tag);
+}
 
 t_tag* _create_tag(char* name) {
     t_tag* tag = malloc(sizeof(t_tag));
@@ -677,8 +692,14 @@ void tag_add_path_config(t_tag* tag,const char* path){
 }
 
 
-//_______________________________________CREADO_______________________________________//
-
+//_______________________________________FILE_______________________________________//
+void _file_destroy(void* file_ptr) {
+    t_file* file = (t_file*)file_ptr;
+    pthread_mutex_destroy(&file->mutex);
+    list_destroy_and_destroy_elements(file->tags, _tag_destroy);
+    free(file->name);
+    free(file);
+}
 
 bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name) {
     char* path = string_from_format("%s/%s", filesystem->paths.files_path, file_name);
@@ -712,9 +733,6 @@ void _file_add_tag(t_file* file, t_tag* tag) {
     list_add(file->tags, tag);
 }
 
-
-//_______________________________________FUNCIONES_______________________________________//
-
 t_tag* _file_get_tag(t_file* file, const char* tag_name) {
     bool match_tag(void* t) {
         t_tag* tag = (t_tag*)t;
@@ -736,6 +754,14 @@ t_file* _fs_get_file(fs_t* filesystem, const char* file_name) {
 void _fs_add_file(fs_t* filesystem, t_file* file) {
     list_add(filesystem->files, file);
 }
+
+t_tag* file_remove_tag(t_file* file, const char* tag_name){
+    t_tag* tag_a_eliminar = _file_get_tag(file, tag_name);
+    list_remove_element(file->tags, tag_a_eliminar);
+    return tag_a_eliminar;
+}
+
+//_______________________________________FUNCIONES_______________________________________//
 
 bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
 
@@ -1037,8 +1063,3 @@ char* read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_b
     return buffer;
 }
 
-t_tag* file_remove_tag(t_file* file, const char* tag_name){
-    t_tag* tag_a_eliminar = _file_get_tag(file, tag_name);
-    list_remove_element(file->tags, tag_a_eliminar);
-    return tag_a_eliminar;
-}

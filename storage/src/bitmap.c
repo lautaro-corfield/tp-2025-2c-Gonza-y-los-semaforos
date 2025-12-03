@@ -19,6 +19,13 @@ static bool _bitmap_persist(t_bitmap* bitmap) {
 //_______________________________________BITMAP_______________________________________//
 
 
+void bitmap_destroy(t_bitmap* bitmap){
+    bitarray_destroy(bitmap->bitarray);
+    free(bitmap->buffer);
+    free(bitmap->path);
+    free(bitmap);
+}
+
 t_bitmap* create_bitmap(const char* bitmap_path, int num_bits) {
     // Nota: Esta función está diseñada para LEER un bitmap existente desde un archivo.
     // No crea un archivo nuevo si no existe. Para eso está init_bitmap.

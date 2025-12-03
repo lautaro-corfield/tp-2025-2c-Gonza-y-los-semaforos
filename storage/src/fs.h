@@ -59,8 +59,8 @@ typedef struct filesystem{
 extern t_logger * logger;
 extern t_config * config;
 
-//static void crear_file_tag(char* base_path, char* file, char* tag);
 
+void fs_destroy(fs_t* filesystem);
 fs_t* fs_init(char* mount_path, bool fresh_start);
 
 bool fresh_start_fs(fs_t * filesystem);
@@ -121,6 +121,7 @@ void tag_add_path_config(t_tag* tag,const char* path);
 t_tag* file_remove_tag(t_file* file, const char* tag_name);
 //_______________________________________CREADO_______________________________________//
 
+void _file_destroy(void* file_ptr);
 bool create_file(fs_t* filesystem, const char* file_name, const char* tag_name);
 t_file* _create_file(char* name);
 void _file_add_tag(t_file* file, t_tag* tag);

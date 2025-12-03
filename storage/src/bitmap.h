@@ -20,6 +20,7 @@ typedef struct bitmap {
 
 extern t_logger * logger;
 
+void bitmap_destroy(t_bitmap* bitmap);
 t_bitmap* create_bitmap(const char* bitmap_path, int num_bits);
 t_bitmap* init_bitmap(const char* bitmap_path, int num_bits);
 t_list* bitmap_get_free_blocks(t_bitmap* bitmap, int num_blocks);
