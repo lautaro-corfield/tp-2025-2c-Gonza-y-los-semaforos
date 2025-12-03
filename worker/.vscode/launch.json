@@ -7,7 +7,7 @@
       "request": "launch",
       "program": "${workspaceFolder}/bin/${workspaceFolderBasename}",
       "args": [
-        "/home/lautaro/Documentos/PERSONAL/SO/tp-2025-2c-Gonza-y-los-semaforos/worker/src/.config",
+        "/home/utnso/tp-2025-2c-Gonza-y-los-semaforos/worker/src/.config",
         "3912"
       ],
       "stopAtEntry": false,

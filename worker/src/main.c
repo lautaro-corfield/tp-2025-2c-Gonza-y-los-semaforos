@@ -396,6 +396,11 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
 
             contenido_offset += a_copiar;
 
+            if (contenido_offset == size)
+            {
+                lectura[contenido_offset] = '\0';
+            }
+            
             loggear_info(
                 res->base.logger,
                 "## Query %d : Acción: LEER - Dirección Física: %d:%d - Valor: %s",
