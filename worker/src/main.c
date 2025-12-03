@@ -78,7 +78,6 @@ int main(int argc, char* argv[]) {
 			
 		} while (ejecutando);
 	}
-    free(motivo_interrupcion);
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
 }
@@ -330,7 +329,6 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
       
         int pagina_inicial = base / tamanio_frame; // Desde el que empiezo a leer.
         int pagina_final = (base + size - 1) / tamanio_frame; // Bloque final donde termino de leer.
-        int cantidad_frames = pagina_final - pagina_inicial;
         int offset_inicial = base % tamanio_frame;
 
         int paginas_necesarias = pagina_final - pagina_inicial + 1;
@@ -434,10 +432,13 @@ op_code obtener_opcode(char* operador){
     if (strcmp(operador, "FLUSH") == 0) return FLUSH;
     if (strcmp(operador, "WRITE") == 0) return WRITE;
     if (strcmp(operador, "READ") == 0) return READ;
+
+    return OPCODE_INVALID;
 }
 
 bool enviar_instruccion_storage(worker_resources_t* res, t_instruccion * instruccion){
     t_buffer* buffer = buffer_create(0);
+    buffer_add_int32(buffer, res->ejecutando_qc_id);
     for (int i = 0; i < list_size(instruccion->lista_operandos); i++) {
         char* operando = (char*) list_get(instruccion->lista_operandos, i);
         if (operando == NULL) continue;
@@ -455,7 +456,7 @@ bool enviar_instruccion_storage(worker_resources_t* res, t_instruccion * instruc
     return escuchar_storage(res, NULL);
 }
 
-void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, const char* motivo_interrupcion){
+void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, char* motivo_interrupcion){
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
@@ -563,7 +564,11 @@ bool conectar_a_master(worker_resources_t* res) {
     }
 
     // Enviar handshake con Worker ID
-    realizar_handshake_worker(res->master_fd, res->worker_id, res->base.logger);
+    bool resultado = realizar_handshake_worker(res->master_fd, res->worker_id, res->base.logger);
+
+    if (!resultado){
+        return false;
+    }
 
     loggear_info(res->base.logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
@@ -580,7 +585,11 @@ bool conectar_interrupter_master(worker_resources_t* res){
         return false;
     }
 
-    realizar_handshake_interrupt(res->interrupter_fd, res->worker_id, res->base.logger);
+    bool result = realizar_handshake_interrupt(res->interrupter_fd, res->worker_id, res->base.logger);
+
+    if (!result){
+        return false;
+    }
 
     loggear_info(res->base.logger, "## Conexión Interrupter a Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
@@ -597,7 +606,11 @@ bool conectar_a_storage(worker_resources_t* res) {
         return false;
     }
 
-    realizar_handshake_storage(res);
+    bool result = realizar_handshake_storage(res);
+
+    if (!result){
+        return false;
+    }
 
     loggear_info(res->base.logger, "## Conexión a Storage exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
     return true;
@@ -610,7 +623,7 @@ bool conectar_a_servidores(worker_resources_t* res) {
     return true;
 }
 
-void realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger) {
+bool realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger) {
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
@@ -633,9 +646,11 @@ void realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger) 
         destroy_package(package);
         return false;
     }
+
+    return true;
 }
 
-void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logger) {
+bool realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logger) {
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER_INTERRUPT;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
@@ -658,9 +673,11 @@ void realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logge
         destroy_package(package);
         return false;
     }
+
+    return true;
 }
 
-void realizar_handshake_storage(worker_resources_t * res) {
+bool realizar_handshake_storage(worker_resources_t * res) {
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
@@ -683,23 +700,21 @@ void realizar_handshake_storage(worker_resources_t * res) {
         return false;
     }
 
-    res->tam_pagina = atoi(buffer_read_string(package->buffer));
+    res->tam_pagina = buffer_read_int32(package->buffer);
+
+    return true;
 }
 
 void set_interruption(void* args) {
     interruption_args_t* int_args = (interruption_args_t*) args;
     int fd_interrupt = int_args->fd;
-    bool* interruption = int_args->interruption_flag;
-    char* motivo = int_args->motivo;
-
-    free(int_args);
 
     while (true) {
         t_package* result = recv_package(fd_interrupt);
         if (result != NULL) { 
-            free(*motivo);
-            *motivo = buffer_read_string(result->buffer);
-            *interruption = true;
+            *(int_args->motivo) = buffer_read_string(result->buffer);
+            *(int_args->interruption_flag) = true;
+            free(int_args);
             destroy_package(result);
         }
     }

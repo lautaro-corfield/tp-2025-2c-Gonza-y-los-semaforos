@@ -33,7 +33,7 @@ typedef enum {
     DELETE,
     WRITE, // W -> S: El worker solicita guardar paginas de acuerdo a un file:tag
     READ, // W -> S: El worker solicita leer paginas de acuerdo a un file:tag
-
+    OPCODE_INVALID,
     // Errores
     OP_OK,
     OP_ERROR,

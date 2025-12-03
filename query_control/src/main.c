@@ -175,4 +175,3 @@ bool handshake(int socket){
 
     return true;
 }
-
