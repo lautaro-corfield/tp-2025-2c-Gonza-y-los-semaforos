@@ -335,7 +335,7 @@ void delete_recursive_mount(fs_t* filesystem) {
 }
 
 //_______________________________________CREADO_______________________________________//
-bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const char* tag_name) {
+bool create_logical_blocks_dir(int qc_id, fs_t* filesystem, const char* file_name, const char* tag_name) {
     char* tag_path = string_from_format("%s/%s/%s", filesystem->paths.files_path, file_name, tag_name);
     char* metadata_path = string_from_format("%s/metadata.config", tag_path);
     char* logical_block_path;
@@ -357,15 +357,18 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
 
     // Obtener un bloque físico libre y crear un hard link
     int nro_bloque_libre = bitmap_get_free_block(filesystem->bitmap);
+
+    loggear_info(logger, "##QC %d - Bloque Físico Reservado - Número de Bloque: %d", qc_id, nro_bloque_libre);
+
+
     logical_block_path = create_logical_block(filesystem, (char*) file_name,(char*) tag_name, cant_bloques, nro_bloque_libre);
 
     if (logical_block_path == NULL){
         return false;
     }
 
-    char* path_physical_block = string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, nro_bloque_libre);
-    link(logical_block_path,path_physical_block);
-    
+    loggear_info(logger, "##QC %d - %s:%s Se agregó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, cant_bloques , nro_bloque_libre);
+
     // Agregar el bloque a la lista de metadata.config
     char* nuevo_bloque_str = string_itoa(nro_bloque_libre);
     config_aux_add_value(config_file, "BLOCKS", nuevo_bloque_str);
@@ -380,7 +383,6 @@ bool create_logical_blocks_dir(fs_t* filesystem, const char* file_name, const ch
     free(tag_path);
     free(metadata_path);
     free(logical_block_path);
-    free(path_physical_block);
 
     return true;
 }
@@ -449,9 +451,9 @@ bool create_mount_point(fs_t* filesystem){
     // Crear Archivo initial_file
     if (!create_file(filesystem, "initial_file", "BASE")) return false;
     
-    if (!create_logical_blocks_dir(filesystem, "initial_file", "BASE")) return false;
+    if (!create_logical_blocks_dir(-1,filesystem, "initial_file", "BASE")) return false;
     
-    if (!commit(filesystem, "initial_file", "BASE")) return false;
+    if (!commit(-1, filesystem, "initial_file", "BASE")) return false;
 
     return true;
 }
@@ -521,7 +523,7 @@ t_tag* create_tag(fs_t* filesystem,const char* file, const char* tag) {
     return tag_struct;
 }
 
-bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_nuevo){
+bool duplicate_tag(int qc_id, fs_t* filesystem, char* file_base, char* tag_base, char* tag_nuevo){
     t_file* file = _fs_get_file(filesystem, file_base);
     if (file == NULL)
     {
@@ -560,6 +562,9 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
         char* numero_bloque_fisico = config_aux_get_value_at(config_file_tag_referencia,"BLOCKS", i);
         char* logical_block_path = create_logical_block(filesystem, file_base, tag_nuevo, i, atoi(numero_bloque_fisico));
 
+            
+        loggear_info(logger, "##QC %d - %s:%s Se agregó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_base, tag_nuevo, i, atoi(numero_bloque_fisico));
+
         free(numero_bloque_fisico);
         if (logical_block_path == NULL){
             pthread_mutex_unlock(&file->mutex);
@@ -586,7 +591,7 @@ bool duplicate_tag(fs_t* filesystem, char* file_base, char* tag_base, char* tag_
     return true;
 }
 
-bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size){
+bool truncate_file(int qc_id, fs_t * filesystem, char* file_name, char* tag_name, int size){
     t_file* file = _fs_get_file(filesystem, file_name);
     if (file == NULL)
     {
@@ -613,16 +618,20 @@ bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size)
     if (cantidad_necesaria > 0){    //Aumentar cantidad de bloques
 
         char * bloque_fisico_inicial = string_from_format("%s/block%04d.dat", filesystem->paths.pysical_blocks_path, 0);
+        int nro_bloque_inicial = tag->bloques_asignados;
+        int nro_bloque_final = cantidad_necesaria + tag->bloques_asignados;
 
-        for (size_t i = 0; i < cantidad_necesaria; i++){
+        for (size_t i = nro_bloque_inicial; i < nro_bloque_final; i++){
 
             char* logical_block_path = create_logical_block(filesystem, file_name, tag_name, i, 0);
-
+            
             if (logical_block_path == NULL){
                 config_destroy(metadata_config);
                 return false;
             }
-
+            
+            loggear_info(logger, "##QC %d - %s:%s Se agregó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, i, 0);
+            
             config_aux_push_value(metadata_config, "BLOCKS", "0");
             free(logical_block_path);
         }
@@ -646,13 +655,18 @@ bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size)
                 config_destroy(metadata_config);
                 return false;
             }
+
+            char * posicion_bitmap = config_aux_get_value_at(metadata_config, "BLOCKS", posicion);
+
+            loggear_info(logger, "##QC %d - %s:%s Se eliminó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, posicion , atoi(posicion_bitmap));
             
             stat(bloque_logico_path, &file_stat);
             
             if (file_stat.st_nlink == 1){
                 //Es solo el directorio que apunta al inodo de bloque_logico_path, entonces lo libero en bitmap
-                char * posicion_bitmap = config_aux_get_value_at(metadata_config, "BLOCKS", posicion);
                 list_add(indice_bloques_liberar, posicion_bitmap);
+            } else {
+                free(posicion_bitmap);
             }
 
             char* path_logico = list_remove(tag->bloques_logicos, posicion);
@@ -668,6 +682,7 @@ bool truncate_file(fs_t * filesystem, char* file_name, char* tag_name, int size)
         for (int i = 0; i < list_size(indice_bloques_liberar); i++){
             char* posicion_bitmap = list_get(indice_bloques_liberar, i);
             bitmap_mark_free(filesystem->bitmap, atoi(posicion_bitmap));
+            loggear_info(logger, "##QC %d - Bloque Físico Liberado - Número de Bloque: %s", qc_id, posicion_bitmap);
         } 
         pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
         list_destroy_and_destroy_elements(indice_bloques_liberar, free);
@@ -763,7 +778,7 @@ t_tag* file_remove_tag(t_file* file, const char* tag_name){
 
 //_______________________________________FUNCIONES_______________________________________//
 
-bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
+bool commit(int qc_id, fs_t* filesystem, const char* file_name, const char* tag_name){
 
     t_file* file = _fs_get_file(filesystem, file_name);
 
@@ -829,10 +844,13 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
             }
 
             unlink(bloque_logico);
+
+            loggear_info(logger, "##QC %d - %s:%s Se eliminó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, i , nro_bloque_fisico_viejo);
            
             // Si era el último link, liberar el bloque físico en el bitmap.
             if (file_stat.st_nlink == 1) {
                 bitmap_mark_free(filesystem->bitmap, nro_bloque_fisico_viejo);
+                loggear_info(logger, "##QC %d - Bloque Físico Liberado - Número de Bloque: %s", qc_id, nro_bloque_fisico_viejo);
             }
             
             // Creamos el nuevo hard link al bloque físico ya existente (deduplicación).
@@ -840,6 +858,8 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
             link(path_fisico, bloque_logico);
             free(path_fisico);
             
+            loggear_info(logger, "##QC %d - %s:%s Bloque Lógico %06d.dat se reasigna de block%04d.dat a %s", qc_id, file_name, tag_name, i, nro_bloque_fisico_viejo, bloque_fisico_coincidente);
+
             int nro_bloque = get_block_number_from_name(bloque_fisico_coincidente);
             config_aux_replace_value_at(config_file, "BLOCKS", i, string_itoa(nro_bloque));
         }
@@ -861,7 +881,7 @@ bool commit(fs_t* filesystem, const char* file_name, const char* tag_name){
     return true;
 }
 
-bool delete_tag(fs_t* filesystem, char* file_name, char* tag_name){
+bool delete_tag(int qc_id,fs_t* filesystem, char* file_name, char* tag_name){
     t_file* file = _fs_get_file(filesystem, file_name);
 
     if (file == NULL){
@@ -903,8 +923,11 @@ bool delete_tag(fs_t* filesystem, char* file_name, char* tag_name){
         //Elimino el archivo lógico (hardlink físico)
         unlink(bloque_logico);
 
+        loggear_info(logger, "##QC %d - %s:%s Se eliminó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, i , atoi(nro_bloque_fisico));
+
         if (file_stat.st_nlink == 1) {
             bitmap_mark_free(filesystem->bitmap, atoi(nro_bloque_fisico));
+            loggear_info(logger, "##QC %d - Bloque Físico Liberado - Número de Bloque: %s", qc_id, nro_bloque_fisico);
         }
     }
 
@@ -936,7 +959,7 @@ bool delete_tag(fs_t* filesystem, char* file_name, char* tag_name){
     return true;
 }
 
-bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico, char* data){
+bool write_block(int qc_id, fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico, char* data){
     t_file* file = _fs_get_file(filesystem, file_name);
 
     if (file == NULL){
@@ -971,15 +994,23 @@ bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_b
         int nro_bloque_fisico = bitmap_get_free_block(filesystem->bitmap);
         pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
 
+        loggear_info(logger, "##QC %d - Bloque Físico Reservado - Número de Bloque: %d", qc_id, nro_bloque_fisico);
+
         //Actualizamos el metadata.config con el nuevo bloque físico
         t_config* config_file = config_create(tag->metadata_config_path);
+        int bloque_fisico_viejo = atoi( config_aux_get_value_at( config_file, "BLOCKS", numero_bloque_logico) );
         config_aux_replace_value_at(config_file, "BLOCKS", numero_bloque_logico, string_itoa(nro_bloque_fisico));
         config_save(config_file);
         config_destroy(config_file);
 
         //Reapuntamos al bloque físico nuevo
         unlink(bloque_logico_path);
+
+        loggear_info(logger, "##QC %d - %s:%s Se eliminó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, numero_bloque_logico , bloque_fisico_viejo);
+
         link(obtener_ruta_archivo_fisico(filesystem, nro_bloque_fisico), bloque_logico_path);
+
+        loggear_info(logger, "##QC %d - %s:%s Se agregó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, numero_bloque_logico , nro_bloque_fisico);
     }
 
     FILE* bloque_logico_file = fopen(bloque_logico_path, "wb");
@@ -1005,7 +1036,7 @@ bool write_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_b
     return true;
 }
 
-char* read_block(fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico){
+char* read_block(int qc_id, fs_t* filesystem, char* file_name, char* tag_name, int numero_bloque_logico){
     t_file* file = _fs_get_file(filesystem, file_name);
 
     if (file == NULL){

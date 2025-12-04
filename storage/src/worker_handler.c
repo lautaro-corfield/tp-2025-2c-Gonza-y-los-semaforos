@@ -8,7 +8,7 @@ command_entry_t command_table[] = {
     { READ, read_from_file_call },
     { TAG, tag_file_call },
     { COMMIT, commit_file_call },
-    { DELETE, delete_file_call }
+    { DELETE, delete_tag_call }
 };
 
 void send_required_frames(int worker_fd, char* data, t_list* numero_bloques) {
@@ -51,13 +51,26 @@ op_code get_response_type(const char* instruction) {
 
 void* worker_handler(void* args) {
     worker_args_t* worker_args = (worker_args_t*) args;
+    
+    int worker_id = buffer_read_int32(worker_args->cliente->payload);
+    buffer_destroy(worker_args->cliente->payload);
+    free(worker_args->cliente);
 
     int worker_fd = worker_args->worker_fd;
     free(worker_args);
 
+    pthread_mutex_lock(&mutex_workers);
+    cantidad_workers++;
+    loggear_info(logger, "##Se conecta el Worker %d, - Cantidad de Workers: %d",worker_id, cantidad_workers);
+    pthread_mutex_unlock(&mutex_workers);
+
     while (true) {
         t_package* paquete = recv_package(worker_fd);
         if (paquete == NULL) {
+            pthread_mutex_lock(&mutex_workers);
+            cantidad_workers--;
+            loggear_info(logger, "##Se desconecta el Worker %d, - Cantidad de Workers: %d",worker_id, cantidad_workers);
+            pthread_mutex_unlock(&mutex_workers);
             break;
         }
 
@@ -120,7 +133,7 @@ bool create_file_call(args_operation_t* args) {
     char* tag;
     
     split_by_colon(file_tag, &file, &tag);
-    loggear_info(logger, "##QC %d CREATE FILE: %s",qc_id, file, tag);
+    loggear_info(logger, "##QC %d - File Creado %s",qc_id, file_tag);
 
     free(file_tag);
     op_code response_type = OP_OK;
@@ -149,12 +162,12 @@ bool truncate_file_call(args_operation_t* args) {
     
     split_by_colon(file_tag, &file, &tag);
 
-    loggear_info(logger, "##QC %d TRUNCATE: %s:%s - TAMAÑO: %d",qc_id, file, tag, atoi(size));
+    loggear_info(logger, "##QC %d - File Truncado %s - Tamaño: %s",qc_id, file_tag, size);
     free(file_tag);
 
     op_code response_type = OP_OK;
 
-    bool result = truncate_file(filesystem, file, tag, atoi(size));
+    bool result = truncate_file(qc_id, filesystem, file, tag, atoi(size));
 
     t_buffer* buffer = buffer_create(0);
     if (!result){
@@ -181,12 +194,12 @@ bool write_to_file_call(args_operation_t* args) {
     data[filesystem->block_size] = '\0';
     
     split_by_colon(file_tag, &file, &tag);
-    loggear_info(logger,"##QC %d - Bloque Lógico escrito %s:%s - Número de Bloque: %d", qc_id, file, tag, num_bloque);
+    loggear_info(logger,"##QC %d - Bloque Lógico escrito %s - Número de Bloque: %d", qc_id, file_tag, num_bloque);
     free(file_tag);
 
     op_code response_type = OP_OK;
     t_buffer* buffer = buffer_create(0);
-    bool result = write_block(filesystem, file, tag, num_bloque, data);
+    bool result = write_block(qc_id, filesystem, file, tag, num_bloque, data);
 
     if (!result){
         response_type = OP_ERROR;
@@ -210,11 +223,10 @@ bool read_from_file_call(args_operation_t* args) {
     
     split_by_colon(file_tag, &file, &tag);
 
-    loggear_info(logger,"##QC %d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", qc_id, file, tag, num_bloque);
+    loggear_info(logger,"##QC %d - Bloque Lógico Leído %s - Número de Bloque: %d", qc_id, file_tag, num_bloque);
     free(file_tag);
 
-
-    char* lectura = read_block(filesystem, file, tag, num_bloque);
+    char* lectura = read_block(qc_id, filesystem, file, tag, num_bloque);
     
     op_code response_type = OP_OK;
     t_buffer* buffer = buffer_create(0);
@@ -248,7 +260,7 @@ bool tag_file_call(args_operation_t* args) {
     char* tag_nuevo;
 
     split_by_colon(file_tag_nuevo, &file_nuevo, &tag_nuevo);
-    loggear_info(logger, "##QC %d Tag creado: %s:%s", qc_id, file_nuevo, tag_nuevo);
+    loggear_info(logger, "##QC %d - Tag creado: %s", qc_id, file_tag_nuevo);
     free(file_tag_base);
     free(file_tag_nuevo);
 
@@ -260,7 +272,7 @@ bool tag_file_call(args_operation_t* args) {
         message = "El file del tag nuevo debe ser igual al del tag base.";
     }
 
-    bool res = duplicate_tag(filesystem, file_base, tag_base, tag_nuevo);
+    bool res = duplicate_tag(qc_id, filesystem, file_base, tag_base, tag_nuevo);
     
     if (!res){
         response_type = OP_ERROR;
@@ -290,13 +302,13 @@ bool commit_file_call(args_operation_t* args) {
     char* tag;
 
     split_by_colon(file_tag, &file, &tag);
-    loggear_info(logger, "##QC %d COMMIT de file %s:%s", qc_id, file, tag);
+    loggear_info(logger, "##QC %d - Commit de file %s", qc_id, file_tag);
     free(file_tag);
 
     op_code response_type = OP_OK;
     char* message = NULL;
 
-    bool res = commit(filesystem, file, tag);
+    bool res = commit(qc_id, filesystem, file, tag);
     
     t_buffer* buffer = buffer_create(0);
 
@@ -315,7 +327,7 @@ bool commit_file_call(args_operation_t* args) {
     return true;
 }
 
-bool delete_file_call(args_operation_t* args) {
+bool delete_tag_call(args_operation_t* args) {
     int qc_id = buffer_read_int32(args->buffer);
     char* file_tag = buffer_read_string(args->buffer);
     char* file;
@@ -323,12 +335,12 @@ bool delete_file_call(args_operation_t* args) {
 
     split_by_colon(file_tag, &file, &tag);
 
-    loggear_info(logger, "##QC %d Tag eliminado %s:%s", qc_id, file, tag);
+    loggear_info(logger, "##QC %d - Tag eliminado %s", qc_id, file_tag);
     free(file_tag);
 
     op_code response_type = OP_OK;
 
-    bool result = delete_tag(filesystem, file, tag);
+    bool result = delete_tag(qc_id, filesystem, file, tag);
     t_buffer* buffer = buffer_create(0);
 
     if (!result){

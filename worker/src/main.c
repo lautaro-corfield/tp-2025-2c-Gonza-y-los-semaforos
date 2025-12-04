@@ -681,6 +681,7 @@ bool realizar_handshake_storage(worker_resources_t * res) {
     t_buffer* buffer = buffer_create(0);
     t_modulo modulo = MODULO_WORKER;
     buffer_add(buffer, &modulo, sizeof(t_modulo));
+    buffer_add_int32(buffer, res->worker_id);
 
     t_package* paquete = create_package(HANDSHAKE, buffer);
     send_package(res->storage_fd, paquete);

@@ -15,6 +15,7 @@ t_logger * logger;
 t_config * config;
 int server_fd;
 
+
 int main(int argc, char* argv[]) {
 
     if (!inicializar(argc, argv)) {
@@ -87,8 +88,6 @@ int main(int argc, char* argv[]) {
         worker_args_t* args = malloc(sizeof(worker_args_t));
         args->worker_fd = *cliente_fd;
         args->cliente = cliente;
-        args->config = config;
-        args->logger = logger;
 
         free(cliente_fd);
         pthread_t thread;

@@ -25,6 +25,9 @@ typedef struct {
     bool (*handler)(args_operation_t* args);
 } command_entry_t;
 
+
+extern int cantidad_workers;
+extern pthread_mutex_t mutex_workers;
 extern command_entry_t command_table[];
 extern fs_t* filesystem;
 
@@ -35,7 +38,7 @@ bool read_from_file_call(args_operation_t* args);
 bool tag_file_call(args_operation_t* args);
 bool flush_file_call(args_operation_t* args);
 bool commit_file_call(args_operation_t* args);
-bool delete_file_call(args_operation_t* args);
+bool delete_tag_call(args_operation_t* args);
 
 void * worker_handler(void* args);
 void send_ok_to_worker(int worker_fd, op_code response_type, char* message);
