@@ -99,7 +99,7 @@ void master_new_query(qc_t* qc);
 qc_t* master_obtener_victima(qc_t* nueva);
 void request_interrupt(worker_t* worker, const char* motivo);
 
-void master_worker_end(worker_t* worker);
+void master_worker_end(worker_t* worker, char* motivo);
 void master_worker_interrupted(worker_t* worker,int qc, char* motivo);
 
 

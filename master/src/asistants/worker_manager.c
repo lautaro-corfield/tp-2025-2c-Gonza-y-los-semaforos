@@ -33,7 +33,9 @@ void* atender_worker(void* args) {
             }
 
             case END_QUERY: {
-                master_worker_end(worker);
+                char* motivo = buffer_read_string(paquete->buffer);
+                master_worker_end(worker, motivo);
+                free(motivo);
                 destroy_package(paquete);
                 break;
             }

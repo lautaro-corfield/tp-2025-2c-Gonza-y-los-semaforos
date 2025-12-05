@@ -247,9 +247,8 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
             if (!resultado) return false;
         }
 
-        //Modificar-- Solo las del filetag
-        for(int i = 0; i < list_size(MEMORIA_INTERNA->tabla_frames); i++){
-            t_frame* pagina = list_get(MEMORIA_INTERNA->tabla_frames, i);
+        for(int i = 0; i < list_size(paginas_file); i++){
+            t_frame* pagina = list_get(paginas_file, i);
             pagina->marcada_para_cargar = false;
         }
 
@@ -292,18 +291,19 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
 
             loggear_info(
                 res->base.logger, 
-                "## Query %d : Acción: ESCRIBIR - Dirección Física: %d:%d - Valor: %s",
+                "## Query %d : Acción: ESCRIBIR - Dirección Física: %d:%d - Valor: %.*s",
                 qc->id,
                 i,
                 desde,
-                contenido
+                a_copiar,
+                contenido + contenido_offset
             );
 
             bytes_restantes -= a_copiar;
             contenido_offset += a_copiar;
 
             pagina->modificada = true;
-            pagina->ultima_referencia = time(NULL);
+            pagina->ultima_referencia = now_ns();
             pagina->en_uso = 1;
         }
 
@@ -408,7 +408,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
                 lectura
             );
 
-            pagina->ultima_referencia = time(NULL);
+            pagina->ultima_referencia = now_ns();
             pagina->en_uso = 1;
             pagina->marcada_para_cargar = false;
 
@@ -487,8 +487,9 @@ void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
     t_buffer* buffer = buffer_create(0);
     buffer_add_string(buffer, "Fin de ejecución de query");
     t_package * paquete = create_package(END_QUERY, buffer);
+    loggear_info(logger, "Finalizando ejecucion del QC %s", qc->path);
     send_package(socket_cliente, paquete);
-	loggear_info(logger, "Finalizando ejecucion del QC %s", qc->path);
+    destroy_package(paquete);
 	qc_destroy(qc);
 	return;
 }

@@ -26,7 +26,7 @@ t_memoria* inicializar_memoria(worker_resources_t *res, int tamanio_total) {
         frame->tamanio_frame = tamanio_frame;
         frame->modificada = false;
         frame->en_uso = false;
-        frame->ultima_referencia = time(NULL);
+        frame->ultima_referencia = now_ns();
         frame->marcada_para_cargar = false;
 
         list_add(memoria->tabla_frames, frame);
@@ -140,7 +140,7 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
             frame_victima->file_tag = file_tag;
             frame_victima->modificada = false;
             frame_victima->en_uso = true;
-            frame_victima->ultima_referencia = time(NULL);
+            frame_victima->ultima_referencia = now_ns();
             frame_victima->marcada_para_cargar = true;
 
             buffer_read(paquete->buffer, frame_victima->data, frame_victima->tamanio_frame);
@@ -210,29 +210,37 @@ bool no_marcada_para_usar(void* ptr){
     return !frame->marcada_para_cargar;
 }
 
+t_list* obtener_list_frames(){
+    bool _ordenar_por_numero_frame(void* a, void* b) {
+	    t_frame* frame_a = (t_frame*) a;
+	    t_frame* frame_b = (t_frame*) b;
+	    return frame_a->numero_frame > frame_b->numero_frame ? true : false;
+	};
+    t_list* tabla_frames = list_filter(MEMORIA_INTERNA->tabla_frames, no_marcada_para_usar);
+    return list_sorted(tabla_frames, _ordenar_por_numero_frame);
+}
+
 t_frame* reemplazo_lru(){
     void* min_ultima_referencia(void* a, void* b) {
 	    t_frame* frame_a = (t_frame*) a;
 	    t_frame* frame_b = (t_frame*) b;
-	    return frame_a->ultima_referencia <= frame_b->ultima_referencia ? frame_a : frame_b;
+	    return frame_a->ultima_referencia < frame_b->ultima_referencia ? frame_a : frame_b;
 	};
 
-    t_list* tabla_frames = list_filter(MEMORIA_INTERNA->tabla_frames, no_marcada_para_usar);
-    
+    t_list* tabla_frames = obtener_list_frames();
 
     t_frame* frame = list_get_minimum(tabla_frames, min_ultima_referencia);
-    //free(tabla_frames);
+    list_destroy(tabla_frames);
     return frame;
 }
 
 t_frame* reemplazo_clock_modificado(){   
     t_list* tabla_frames = list_filter(MEMORIA_INTERNA->tabla_frames, no_marcada_para_usar);
     while(true){
-
         for (int i = 0; i < list_size(tabla_frames); i++) {
             t_frame* frame = list_get(tabla_frames, i);
             if (!frame->en_uso && !frame->modificada) {
-                free(tabla_frames);
+                list_destroy(tabla_frames);
                 return frame;
             }
         }
@@ -240,7 +248,7 @@ t_frame* reemplazo_clock_modificado(){
         for (int i = 0; i < list_size(tabla_frames); i++) {
             t_frame* frame = list_get(tabla_frames, i);
             if (!frame->en_uso && frame->modificada){
-                free(tabla_frames);
+                list_destroy(tabla_frames);
                 return frame;
             }
             frame->en_uso = false;
@@ -280,4 +288,12 @@ bool escuchar_storage(worker_resources_t * res, char * informacion){
     }
 
     return false;
+}
+
+long long now_ns() {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+
+    return (long long)ts.tv_sec * 1000000000LL +
+           (long long)ts.tv_nsec;
 }

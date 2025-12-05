@@ -325,7 +325,7 @@ qc_t* master_obtener_victima(qc_t* nueva) {
     return victima;
 }
 
-void master_worker_end(worker_t* worker){
+void master_worker_end(worker_t* worker, char* motivo){
     if (worker == NULL) return;
 
     pthread_mutex_lock(&master->mutex_lista_workers);
@@ -358,7 +358,11 @@ void master_worker_end(worker_t* worker){
     pthread_mutex_unlock(&master->mutex_lista_workers);
     pthread_mutex_unlock(&master->mutex_lista_queries);
 
-    t_package* paquete = create_package(END_QUERY, NULL);
+    t_buffer* buffer = buffer_create(0);
+    buffer_add_string(buffer, motivo);
+
+    t_package* paquete = create_package(END_QUERY, buffer);
+    
     send_package(*(qc_terminada->fd), paquete);
     destroy_package(paquete);
 
