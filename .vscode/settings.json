@@ -1,0 +1,30 @@
+{
+    "files.associations": {
+        "logger.h": "c",
+        "hello.h": "c",
+        "config-file.h": "c",
+        "stdlib.h": "c",
+        "worker_manager.h": "c",
+        "qc_manager.h": "c",
+        "master.h": "c",
+        "comunication.h": "c",
+        "stdbool.h": "c",
+        "buffer.h": "c",
+        "list.h": "c",
+        "inet.h": "c",
+        "socket.h": "c",
+        "package.h": "c",
+        "stdio.h": "c",
+        "string.h": "c",
+        "keys.h": "c",
+        "protocol.h": "c",
+        "worker_handler.h": "c",
+        "unistd.h": "c",
+        "time.h": "c",
+        "storage.h": "c",
+        "config.h": "c",
+        "main.h": "c",
+        "worker_struct.h": "c"
+    },
+    "C_Cpp.errorSquiggles": "disabled"
+}
