@@ -22,6 +22,7 @@ typedef struct {
     time_t ultima_referencia;
     bool modificada;
     bool en_uso;
+    bool marcada_para_cargar;
 } t_frame;
 
 typedef struct {

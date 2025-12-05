@@ -240,23 +240,17 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
 
         t_list* paginas_faltantes = list_filter(lista_paginas_necesarias, no_tengo_pagina);
 
-        //Testear que terminos bien y comunicar a master.
         for(int i = 0; i < list_size(paginas_faltantes); i++){
             int* numero_pagina = list_get(paginas_faltantes, i);
 
-            //Bloque faltante en Memoria
-            loggear_info(
-                res->base.logger, 
-                "## Query %d: - Memoria Miss - File: %s - Pagina: %d",
-                qc->id,
-                file_tag,
-                *numero_pagina
-            );
-
             bool resultado = pedir_frames_storage(res, file_tag, *numero_pagina);
             if (!resultado) return false;
+        }
 
-            // Deberiamos escribir a medida que pidamos frames ?
+        //Modificar-- Solo las del filetag
+        for(int i = 0; i < list_size(MEMORIA_INTERNA->tabla_frames); i++){
+            t_frame* pagina = list_get(MEMORIA_INTERNA->tabla_frames, i);
+            pagina->marcada_para_cargar = false;
         }
 
         list_destroy(paginas_file);
@@ -352,6 +346,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
         }
 
         t_list* paginas_faltantes = list_filter(lista_paginas_necesarias, no_tengo_pagina);
+        
 
         for(int i = 0; i < list_size(paginas_faltantes); i++){
             int* numero_pagina = list_get(paginas_faltantes, i);
@@ -369,7 +364,12 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
         int contenido_offset = 0;
 
         for (int i = pagina_inicial; i <= pagina_final; i++){
-            t_frame* pagina = list_get(paginas_file, i);
+            bool cumple_numero_pagina(void* arg){
+                t_frame* pagina = (t_frame*) arg;
+                return pagina->numero_pagina == i;
+            };
+
+            t_frame* pagina = list_find(paginas_file, cumple_numero_pagina);
 
             if (pagina == NULL) {
                 printf("Error: página %d no cargada\n", i);
@@ -410,6 +410,8 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
 
             pagina->ultima_referencia = time(NULL);
             pagina->en_uso = 1;
+            pagina->marcada_para_cargar = false;
+
         }
 
         send_to_master(res,file_tag, lectura);
@@ -483,13 +485,9 @@ void send_to_master(worker_resources_t* res, char* file_tag, char* lectura){
 
 void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger){
     t_buffer* buffer = buffer_create(0);
-    t_modulo modulo = MODULO_WORKER;
-    buffer_add(buffer, &modulo, sizeof(t_modulo));
-
+    buffer_add_string(buffer, "Fin de ejecución de query");
     t_package * paquete = create_package(END_QUERY, buffer);
-
     send_package(socket_cliente, paquete);
-
 	loggear_info(logger, "Finalizando ejecucion del QC %s", qc->path);
 	qc_destroy(qc);
 	return;

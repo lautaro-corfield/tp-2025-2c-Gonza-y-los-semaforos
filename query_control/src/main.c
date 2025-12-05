@@ -75,7 +75,7 @@ int main(int argc, char* argv[]) {
 
             case END_QUERY:
                 char * motivo = buffer_read_string(paquete->buffer);
-                log_error(logger, "## Query Finalizada - %s", motivo);
+                log_info(logger, "## Query Finalizada - %s", motivo);
                 free(motivo);
                 ejecutar = false;
                 break;

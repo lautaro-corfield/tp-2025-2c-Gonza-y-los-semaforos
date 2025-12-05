@@ -132,15 +132,18 @@ bool start_fs(fs_t * filesystem){
             // --- 3.3. Cargar Bloques Lógicos del Tag ---
             // Lee el 'metadata.config' de este Tag para reconstruir su lista de bloques lógicos.
             char* metadata_path = string_from_format("%s/metadata.config", tag_path);
+            tag->metadata_config_path = strdup(metadata_path);
             t_config* config_tag = config_create(metadata_path);
             if (config_tag) {
                 // Obtiene la cantidad de bloques para saber cuántos archivos de bloques lógicos buscar.
                 int blocks_count = config_get_int_value(config_tag, "TAMAÑO") / filesystem->block_size;
                 for (int i = 0; i < blocks_count; i++) {
+
                     // Reconstruye la ruta a cada archivo de bloque lógico (ej: ".../logical_blocks/000000.dat").
                     char* block_logical_path = string_from_format("%s/logical_blocks/%06d.dat", tag_path, i);
                     // Agrega la ruta a la lista en memoria 'tag->bloques_logicos'.
                     list_add(tag->bloques_logicos, block_logical_path);
+                    tag->bloques_asignados++;
                 }
                 config_destroy(config_tag);
             }
@@ -537,6 +540,7 @@ bool duplicate_tag(int qc_id, fs_t* filesystem, char* file_base, char* tag_base,
     if (tag_referencia == NULL)
     {
         loggear_error(logger,"El tag base no existe en el archivo.");
+        pthread_mutex_unlock(&file->mutex);
         return false;
     }
     
@@ -544,6 +548,7 @@ bool duplicate_tag(int qc_id, fs_t* filesystem, char* file_base, char* tag_base,
     if (tag_nuevo_struct != NULL)
     {
         loggear_error(logger,"La tag nuevo ya existe en el archivo.");
+        pthread_mutex_unlock(&file->mutex);
         return false;
     }
 
@@ -551,6 +556,7 @@ bool duplicate_tag(int qc_id, fs_t* filesystem, char* file_base, char* tag_base,
     tag_nuevo_struct = create_tag(filesystem, file_base, tag_nuevo);
 
     if (tag_nuevo_struct == NULL){
+        pthread_mutex_unlock(&file->mutex);
         return false;
     }
 
@@ -599,18 +605,30 @@ bool truncate_file(int qc_id, fs_t * filesystem, char* file_name, char* tag_name
         return false;
     }
 
+    pthread_mutex_lock(&file->mutex);
+
     t_tag* tag = _file_get_tag(file, tag_name);
     if (tag == NULL)
     {
         loggear_error(logger, "El tag base no existe en el archivo.");
+        pthread_mutex_unlock(&file->mutex);
         return false;
     }
 
-    // TO DO: Agregar control para que no acepte truncate cuando el estado del config es COMMITED
+    t_config* config_file = config_create(tag->metadata_config_path);
+
+    if (strcmp(config_get_string_value(config_file, "ESTADO"), "COMMITED") == 0){
+        loggear_error(logger, "## TRUNCATE NO PERMITIDO %s:%s se encuentra COMMITED", file_name, tag_name);
+        pthread_mutex_unlock(&file->mutex);
+        return false;
+    }
 
     int cantidad_necesaria = (size / filesystem->block_size) - tag->bloques_asignados;
 
-    if (tag->bloques_asignados == cantidad_necesaria) return true;
+    if (tag->bloques_asignados == cantidad_necesaria){
+        pthread_mutex_unlock(&file->mutex);
+        return true;
+    }
 
     t_config * metadata_config = config_create(tag->metadata_config_path);
     config_set_value(metadata_config, "TAMAÑO", string_itoa(size));
@@ -627,6 +645,7 @@ bool truncate_file(int qc_id, fs_t * filesystem, char* file_name, char* tag_name
             
             if (logical_block_path == NULL){
                 config_destroy(metadata_config);
+                pthread_mutex_unlock(&file->mutex);
                 return false;
             }
             
@@ -653,6 +672,7 @@ bool truncate_file(int qc_id, fs_t * filesystem, char* file_name, char* tag_name
             if (unlink(bloque_logico_path) < 0){
                 loggear_error(logger, "Error al eliminar el bloque lógico");
                 config_destroy(metadata_config);
+                pthread_mutex_unlock(&file->mutex);
                 return false;
             }
 
@@ -676,6 +696,7 @@ bool truncate_file(int qc_id, fs_t * filesystem, char* file_name, char* tag_name
             config_aux_remove_value_at(metadata_config, "BLOCKS", posicion);
 
             cantidad_a_reducir--;
+            tag->bloques_asignados--;
         }
 
         pthread_mutex_lock(&filesystem->mutex_disco_fisico);
@@ -685,12 +706,14 @@ bool truncate_file(int qc_id, fs_t * filesystem, char* file_name, char* tag_name
             loggear_info(logger, "##QC %d - Bloque Físico Liberado - Número de Bloque: %s", qc_id, posicion_bitmap);
         } 
         pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
+        
         list_destroy_and_destroy_elements(indice_bloques_liberar, free);
     }
 
     config_save(metadata_config);
     config_destroy(metadata_config);
 
+    pthread_mutex_unlock(&file->mutex);
     return true;
 }
 
@@ -796,6 +819,8 @@ bool commit(int qc_id, fs_t* filesystem, const char* file_name, const char* tag_
     if (tag == NULL)
     {
         loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
+        pthread_mutex_unlock(&file->mutex);
+        pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
         return false;
     }
 
@@ -916,7 +941,7 @@ bool delete_tag(int qc_id,fs_t* filesystem, char* file_name, char* tag_name){
 
         if (stat(bloque_logico, &file_stat) == -1) {
             loggear_error(logger, "No se pudo obtener stat de %s", bloque_logico);
-            pthread_mutex_unlock(&file->mutex);
+            pthread_mutex_unlock(&filesystem->mutex_disco_fisico);
             return false;
         }
 

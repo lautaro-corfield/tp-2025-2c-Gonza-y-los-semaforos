@@ -27,6 +27,7 @@ t_memoria* inicializar_memoria(worker_resources_t *res, int tamanio_total) {
         frame->modificada = false;
         frame->en_uso = false;
         frame->ultima_referencia = time(NULL);
+        frame->marcada_para_cargar = false;
 
         list_add(memoria->tabla_frames, frame);
     }
@@ -79,10 +80,23 @@ t_list* obtener_paginas_modificadas(t_list* paginas) {
 bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pagina_solicitada){
     t_frame* frame_victima = ejecutar_algoritmo_desalojo(res);
 
+    if (frame_victima == NULL){
+        loggear_error(res->base.logger, "Error al obtener frame");
+        return false;
+    }
+
     if (frame_victima->modificada) {
         bool resultado = enviar_pagina_storage(res, frame_victima);
         if (!resultado) return false;
     }
+
+    loggear_info(
+        res->base.logger, 
+        "## Query %d: - Memoria Miss - File: %s - Pagina: %d",
+        res->ejecutando_qc_id,
+        file_tag,
+        numero_pagina_solicitada
+    );
 
     t_buffer* buffer = buffer_create(0);
     buffer_add_int32(buffer, res->ejecutando_qc_id);
@@ -101,7 +115,7 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
 
     switch (paquete->opcode) {
         case OP_OK:
-            if (frame_victima->numero_pagina != -1){
+            if (frame_victima->modificada && frame_victima->numero_pagina != -1){
                 loggear_info(
                     res->base.logger, 
                     "## Query %d: Se reemplaza la página %s/%d por la %s/%d",
@@ -127,8 +141,18 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
             frame_victima->modificada = false;
             frame_victima->en_uso = true;
             frame_victima->ultima_referencia = time(NULL);
+            frame_victima->marcada_para_cargar = true;
 
             buffer_read(paquete->buffer, frame_victima->data, frame_victima->tamanio_frame);
+
+            loggear_info(
+                res->base.logger, 
+                "## Query %d: - Memoria Add - File: %s - Pagina: %d - Marco %d",
+                res->ejecutando_qc_id,
+                file_tag,
+                numero_pagina_solicitada,
+                frame_victima->numero_frame
+            );
             return true;
         case OP_ERROR:
             return false;
@@ -152,7 +176,20 @@ bool enviar_pagina_storage(worker_resources_t* res, t_frame* pagina){
     send_package(res->storage_fd, paquete);
     destroy_package(paquete);
 
-    return escuchar_storage(res, NULL);
+    bool resultado = escuchar_storage(res, NULL);
+
+    if (resultado){
+        loggear_info(
+            res->base.logger, 
+            "## Query %d: Se libera el Marco %d a la página %d perteneciente al FILE:TAG %s",
+            res->ejecutando_qc_id,
+            pagina->numero_frame,
+            pagina->numero_pagina,
+            pagina->file_tag
+        );
+    }
+
+    return resultado;
 }
 
 t_frame* ejecutar_algoritmo_desalojo(worker_resources_t* res){
@@ -168,23 +205,34 @@ t_frame* ejecutar_algoritmo_desalojo(worker_resources_t* res){
     return NULL;
 }
 
+bool no_marcada_para_usar(void* ptr){
+    t_frame* frame = (t_frame*) ptr;
+    return !frame->marcada_para_cargar;
+}
+
 t_frame* reemplazo_lru(){
     void* min_ultima_referencia(void* a, void* b) {
 	    t_frame* frame_a = (t_frame*) a;
 	    t_frame* frame_b = (t_frame*) b;
-	    return frame_a->ultima_referencia < frame_b->ultima_referencia ? frame_a : frame_b;
+	    return frame_a->ultima_referencia <= frame_b->ultima_referencia ? frame_a : frame_b;
 	};
 
-    return list_get_minimum(MEMORIA_INTERNA->tabla_frames, min_ultima_referencia);
+    t_list* tabla_frames = list_filter(MEMORIA_INTERNA->tabla_frames, no_marcada_para_usar);
+    
+
+    t_frame* frame = list_get_minimum(tabla_frames, min_ultima_referencia);
+    //free(tabla_frames);
+    return frame;
 }
 
-t_frame* reemplazo_clock_modificado(){
-    t_list* tabla_frames = MEMORIA_INTERNA->tabla_frames;
+t_frame* reemplazo_clock_modificado(){   
+    t_list* tabla_frames = list_filter(MEMORIA_INTERNA->tabla_frames, no_marcada_para_usar);
     while(true){
 
         for (int i = 0; i < list_size(tabla_frames); i++) {
             t_frame* frame = list_get(tabla_frames, i);
             if (!frame->en_uso && !frame->modificada) {
+                free(tabla_frames);
                 return frame;
             }
         }
@@ -192,6 +240,7 @@ t_frame* reemplazo_clock_modificado(){
         for (int i = 0; i < list_size(tabla_frames); i++) {
             t_frame* frame = list_get(tabla_frames, i);
             if (!frame->en_uso && frame->modificada){
+                free(tabla_frames);
                 return frame;
             }
             frame->en_uso = false;
