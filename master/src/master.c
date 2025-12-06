@@ -308,7 +308,7 @@ qc_t* master_obtener_victima(qc_t* nueva) {
         }
     }
 
-    if (!(victima != NULL && victima->prioridad < nueva->prioridad)) {
+    if (victima == NULL || victima->prioridad < nueva->prioridad) {
         pthread_mutex_unlock(&master->mutex_lista_queries);
         pthread_mutex_unlock(&master->mutex_lista_workers);
         return NULL;
