@@ -4,6 +4,7 @@
 #include <utils/commons_structs.h>
 #include <utils/logger.h>
 #include <commons/config.h>
+#include <commons/string.h>
 #include <memory.h>
 #include <utils/comunication/comunication.h>
 #include <utils/protocol.h>
@@ -32,9 +33,9 @@ typedef struct{
 
 bool inicializar(worker_resources_t* res, int argc, char* argv[]);
 
-qc_t* recibir_query(int socket_cliente, t_logger * logger);
-qc_t * inicializar_qc(t_buffer* data, t_logger *logger);
-t_list* leer_instrucciones_de_archivo(char* path, t_logger * logger);
+qc_t* recibir_query(int socket_cliente, app_resources_base_t res);
+qc_t * inicializar_qc(t_buffer* data, app_resources_base_t res);
+t_list* leer_instrucciones_de_archivo(char* path, app_resources_base_t res);
 t_instruccion* obtener_siguiente_instruccion(qc_t* qc,t_logger *logger);
 
 bool realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger);
@@ -45,7 +46,7 @@ void liberar_recursos(worker_resources_t* res);
 void set_interruption(void* args);
 void send_to_storage(int storage_fd, t_buffer* buffer);
 void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, char* motivo_interrupcion);
-void finalizar_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger);
+void finalizar_ejecucion(qc_t* qc, worker_resources_t* res, char* motivo);
 void qc_destroy(qc_t * qc);
 void instruccion_destroy(t_instruccion* inst);
 void send_to_master(worker_resources_t* res, char* file_tag, char* lectura);

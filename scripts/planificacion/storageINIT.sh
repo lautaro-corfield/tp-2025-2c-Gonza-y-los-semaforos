@@ -2,8 +2,7 @@
 
 echo "=== Ejecutando Storage en consola ==="
 
-gnome-terminal -- bash -c "cd ../../storage; ./bin/storage ./src/plani.config; exec bash"
-
+bash -c "cd ../../storage; ./bin/storage ./src/plani2.config"
 
 echo "=== Storage iniciado ==="
 

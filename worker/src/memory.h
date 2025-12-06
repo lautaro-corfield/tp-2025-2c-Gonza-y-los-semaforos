@@ -22,7 +22,6 @@ typedef struct {
     long long ultima_referencia;
     bool modificada;
     bool en_uso;
-    bool marcada_para_cargar;
 } t_frame;
 
 typedef struct {
@@ -40,15 +39,15 @@ typedef struct {
 extern t_memoria* MEMORIA_INTERNA;
 
 t_memoria* inicializar_memoria(worker_resources_t *res, int tamanio_total);
-
 t_list* obtener_list_frames();
 t_list* paginas_filter_param(t_list* paginas, bool (*condition)(t_frame*, void*), void* param);
 t_list* obtener_paginas_por_file_tag(t_list* tabla_frames, char* file_tag);
 t_list* obtener_paginas_modificadas(t_list* paginas);
 
-t_frame* ejecutar_algoritmo_desalojo(worker_resources_t* res);
 t_frame* reemplazo_lru();
 t_frame* reemplazo_clock_modificado();
+t_frame* ejecutar_algoritmo_desalojo(worker_resources_t* res);
+t_frame* obtener_pagina_por_file_tag_y_numero(char* file_tag, int numero_pagina);
 
 
 void destruir_memoria(t_memoria* memoria);

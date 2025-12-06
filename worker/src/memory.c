@@ -27,7 +27,6 @@ t_memoria* inicializar_memoria(worker_resources_t *res, int tamanio_total) {
         frame->modificada = false;
         frame->en_uso = false;
         frame->ultima_referencia = now_ns();
-        frame->marcada_para_cargar = false;
 
         list_add(memoria->tabla_frames, frame);
     }
@@ -66,6 +65,18 @@ t_list* paginas_filter_param(t_list* paginas, bool (*condition)(t_frame*, void*)
     }
 
     return result;
+}
+
+t_frame* obtener_pagina_por_file_tag_y_numero(char* file_tag, int numero_pagina) {
+    
+    t_list* paginas_file = obtener_paginas_por_file_tag(MEMORIA_INTERNA->tabla_frames, file_tag);
+    
+    bool cumple_numero_pagina(void* arg){
+        t_frame* pagina = (t_frame*) arg;
+        return pagina->numero_pagina == numero_pagina;
+    };
+
+    return list_find(paginas_file, cumple_numero_pagina);
 }
 
 t_list* obtener_paginas_por_file_tag(t_list* tabla_frames, char* file_tag) {
@@ -141,7 +152,6 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
             frame_victima->modificada = false;
             frame_victima->en_uso = true;
             frame_victima->ultima_referencia = now_ns();
-            frame_victima->marcada_para_cargar = true;
 
             buffer_read(paquete->buffer, frame_victima->data, frame_victima->tamanio_frame);
 
@@ -205,19 +215,14 @@ t_frame* ejecutar_algoritmo_desalojo(worker_resources_t* res){
     return NULL;
 }
 
-bool no_marcada_para_usar(void* ptr){
-    t_frame* frame = (t_frame*) ptr;
-    return !frame->marcada_para_cargar;
-}
-
 t_list* obtener_list_frames(){
     bool _ordenar_por_numero_frame(void* a, void* b) {
 	    t_frame* frame_a = (t_frame*) a;
 	    t_frame* frame_b = (t_frame*) b;
 	    return frame_a->numero_frame > frame_b->numero_frame ? true : false;
 	};
-    t_list* tabla_frames = list_filter(MEMORIA_INTERNA->tabla_frames, no_marcada_para_usar);
-    return list_sorted(tabla_frames, _ordenar_por_numero_frame);
+    
+    return list_sorted(MEMORIA_INTERNA->tabla_frames, _ordenar_por_numero_frame);
 }
 
 t_frame* reemplazo_lru(){
@@ -227,7 +232,7 @@ t_frame* reemplazo_lru(){
 	    return frame_a->ultima_referencia < frame_b->ultima_referencia ? frame_a : frame_b;
 	};
 
-    t_list* tabla_frames = obtener_list_frames();
+    t_list* tabla_frames = obtener_list_frames();;
 
     t_frame* frame = list_get_minimum(tabla_frames, min_ultima_referencia);
     list_destroy(tabla_frames);
@@ -235,7 +240,8 @@ t_frame* reemplazo_lru(){
 }
 
 t_frame* reemplazo_clock_modificado(){   
-    t_list* tabla_frames = list_filter(MEMORIA_INTERNA->tabla_frames, no_marcada_para_usar);
+    t_list* tabla_frames = obtener_list_frames();
+    
     while(true){
         for (int i = 0; i < list_size(tabla_frames); i++) {
             t_frame* frame = list_get(tabla_frames, i);
