@@ -326,6 +326,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
 
         char* lectura = malloc(size + 1);
         int contenido_offset = 0;
+        int bytes_restantes_por_leer = size;
 
         for (int i = pagina_inicial; i <= pagina_final; i++){
 
@@ -345,8 +346,8 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
             int desde = (i == pagina_inicial) ? offset_inicial : 0;
             int espacio_en_pagina = tamanio_frame - desde;
 
-            int a_copiar = (size < espacio_en_pagina)
-                ? size
+            int a_copiar = (bytes_restantes_por_leer < espacio_en_pagina)
+                ? bytes_restantes_por_leer
                 : espacio_en_pagina;
 
 
@@ -358,6 +359,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
             );
 
             contenido_offset += a_copiar;
+            bytes_restantes_por_leer -= a_copiar;
 
             if (contenido_offset == size)
             {
