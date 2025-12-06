@@ -59,7 +59,6 @@ Operador: WRITE
 */
 typedef struct {
     char* operador;
-    char* operandos;
     t_list* lista_operandos;
     int cantidad_operandos;
 } t_instruccion;

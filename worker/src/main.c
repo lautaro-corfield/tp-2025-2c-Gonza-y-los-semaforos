@@ -1,16 +1,28 @@
 #include <main.h>
+#include <signal.h>
 // --- Main ---
 
 t_memoria* MEMORIA_INTERNA = NULL;
 int retardo_memoria_segundos = 0;
+worker_resources_t resources = {0};
+interruption_args_t* int_args = NULL;
+
+void signal_handler(int signum) {
+    if (signum == SIGINT) {
+        loggear_info(resources.base.logger, "Señal SIGINT recibida. Liberando recursos...");
+        liberar_recursos(&resources);
+        exit(0);
+    }
+}
 
 int main(int argc, char* argv[]) {
-    worker_resources_t resources = {0};
 
     if (!inicializar(&resources, argc, argv)) {
         liberar_recursos(&resources);
         abort();
     }
+
+    signal(SIGINT, signal_handler);
 
     if (!conectar_a_servidores(&resources)) {
         liberar_recursos(&resources);
@@ -36,7 +48,7 @@ int main(int argc, char* argv[]) {
     bool interrupcion_flag = false;
     char* motivo_interrupcion = NULL;
 
-    interruption_args_t* int_args = malloc(sizeof(interruption_args_t));
+    int_args = malloc(sizeof(interruption_args_t));
     int_args->fd = resources.interrupter_fd;
     int_args->interruption_flag = &interrupcion_flag;
     int_args->motivo = &motivo_interrupcion;
@@ -77,6 +89,7 @@ int main(int argc, char* argv[]) {
 			}
 			
 		} while (ejecutando);
+        free(motivo_interrupcion);
 	}
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
@@ -92,12 +105,14 @@ qc_t* recibir_query(int socket_cliente, app_resources_base_t res){
     switch (package->opcode){
         case QUERY_REQUEST:
             qc_t* qc = inicializar_qc(package->buffer, res);
+            destroy_package(package);
             loggear_info(res.logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", qc->id ,qc->path);
             return qc;  
         default:
+            destroy_package(package);
             break;
     }
-
+    
     return NULL;
 }
 
@@ -138,12 +153,11 @@ t_list* leer_instrucciones_de_archivo(char* path, app_resources_base_t res) {
         char* resto = linea + strlen(operador);
         while (*resto == ' ') resto++;
         char* operandos = strdup(resto);
-
         // Crear lista de operandos separando por espacios
         t_list* lista_operandos = list_create();
         char* token = strtok(operandos, " ");
         while (token != NULL) {
-            list_add(lista_operandos, token);
+            list_add(lista_operandos, strdup(token));
             token = strtok(NULL, " ");
         }
 
@@ -151,10 +165,10 @@ t_list* leer_instrucciones_de_archivo(char* path, app_resources_base_t res) {
         inst->operador = strdup(operador);
         inst->cantidad_operandos = list_size(lista_operandos);
         inst->lista_operandos = lista_operandos;
-        inst->operandos = operandos;
 
         // Agregar a la lista de instrucciones
         list_add(instrucciones, inst);
+        free(operandos);
     }
     
     fclose(archivo);
@@ -451,6 +465,7 @@ bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
     t_list* paginas_por_file_tag = obtener_paginas_por_file_tag(MEMORIA_INTERNA->tabla_frames, file_tag);
     t_list* paginas_modificadas = obtener_paginas_modificadas(paginas_por_file_tag);
 
+    list_destroy(paginas_por_file_tag);
     //Si no hay paginas modificadas, no hago nada.
     if (!list_size(paginas_modificadas)) return true;
 
@@ -458,9 +473,11 @@ bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
         t_frame* pagina = list_get(paginas_modificadas, i);
         bool resultado = enviar_pagina_storage(res, pagina);
         if (!resultado){
+            list_destroy(paginas_modificadas);
             return false;
         }
     }
+    list_destroy(paginas_modificadas);
     return true;
 }
 
@@ -473,9 +490,12 @@ bool flushear_todo(worker_resources_t* res){
         t_frame* pagina = list_get(paginas_modificadas, i);
         bool resultado = enviar_pagina_storage(res, pagina);
 
-        if (!resultado) return false;
+        if (!resultado) {
+            list_destroy(paginas_modificadas);
+            return false;
+        }
     }
-
+    list_destroy(paginas_modificadas);
     return true;
 }
 
@@ -596,6 +616,7 @@ bool realizar_handshake_worker(int socket, int32_t worker_id, t_logger* logger) 
         destroy_package(package);
         return false;
     }
+    destroy_package(package);
 
     return true;
 }
@@ -623,6 +644,7 @@ bool realizar_handshake_interrupt(int socket, int32_t worker_id, t_logger* logge
         destroy_package(package);
         return false;
     }
+    destroy_package(package);
 
     return true;
 }
@@ -652,6 +674,7 @@ bool realizar_handshake_storage(worker_resources_t * res) {
     }
 
     res->tam_pagina = buffer_read_int32(package->buffer);
+    destroy_package(package);
 
     return true;
 }
@@ -665,7 +688,6 @@ void set_interruption(void* args) {
         if (result != NULL) { 
             *(int_args->motivo) = buffer_read_string(result->buffer);
             *(int_args->interruption_flag) = true;
-            free(int_args);
             destroy_package(result);
         }
     }
@@ -688,9 +710,8 @@ void qc_destroy(qc_t * qc) {
 void instruccion_destroy(t_instruccion* inst) {
     if (!inst) return;
     if (inst->operador) free(inst->operador);
-    if (inst->operandos) free(inst->operandos);
     if (inst->lista_operandos){
-        list_destroy(inst->lista_operandos);
+        list_destroy_and_destroy_elements(inst->lista_operandos, free);
     }
     free(inst);
 }
@@ -700,5 +721,7 @@ void liberar_recursos(worker_resources_t* res) {
     liberar_conexion(res->storage_fd);
     destruir_memoria(MEMORIA_INTERNA);
     if (res->base.config) config_destroy(res->base.config);
+    if (int_args) free(int_args);
     if (res->base.logger) logger_destroy(res->base.logger);
+    pthread_mutex_destroy(&res->mutex_interrupcion);
 }

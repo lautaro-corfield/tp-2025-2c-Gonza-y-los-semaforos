@@ -5,11 +5,10 @@ t_memoria* inicializar_memoria(worker_resources_t *res, int tamanio_total) {
 
     if (tamanio_total % tamanio_frame != 0) {
         loggear_error(res->base.logger, "El tamaño total de memoria (%d) no es múltiplo del tamaño de frame (%d).", tamanio_total, tamanio_frame);
-        return false;
+        return NULL;
     }
 
     t_memoria* memoria = malloc(sizeof(t_memoria));
-    memoria = malloc(sizeof(t_memoria));
     memoria->tamanio_total = tamanio_total;
     memoria->memoria_interna = malloc(tamanio_total);
     memoria->tamanio_frame = tamanio_frame;
@@ -76,7 +75,9 @@ t_frame* obtener_pagina_por_file_tag_y_numero(char* file_tag, int numero_pagina)
         return pagina->numero_pagina == numero_pagina;
     };
 
-    return list_find(paginas_file, cumple_numero_pagina);
+    t_frame* frame = list_find(paginas_file, cumple_numero_pagina);
+    list_destroy(paginas_file);
+    return frame;
 }
 
 t_list* obtener_paginas_por_file_tag(t_list* tabla_frames, char* file_tag) {
@@ -121,7 +122,7 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
     t_package* paquete = recv_package(res->storage_fd);
 
     if (paquete == NULL) {
-        return NULL;
+        return false;
     }
 
     switch (paquete->opcode) {
@@ -148,7 +149,10 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
                 file_tag
             );
             frame_victima->numero_pagina = numero_pagina_solicitada;
-            frame_victima->file_tag = file_tag;
+            if (frame_victima->file_tag != NULL) {
+                free(frame_victima->file_tag);
+            }
+            frame_victima->file_tag = strdup(file_tag); // Duplicamos el file_tag para que el frame tenga su propia copia
             frame_victima->modificada = false;
             frame_victima->en_uso = true;
             frame_victima->ultima_referencia = now_ns();
@@ -163,12 +167,16 @@ bool pedir_frames_storage(worker_resources_t* res, char* file_tag, int numero_pa
                 numero_pagina_solicitada,
                 frame_victima->numero_frame
             );
+            destroy_package(paquete);
             return true;
         case OP_ERROR:
+            destroy_package(paquete);
             return false;
         default:
+            destroy_package(paquete);
             return false;
     }
+    return false;
 }
 
 bool enviar_pagina_storage(worker_resources_t* res, t_frame* pagina){
@@ -262,11 +270,20 @@ t_frame* reemplazo_clock_modificado(){
     }
 }
 
+void frame_destroy(void* data) {
+    t_frame* frame = (t_frame*)data;
+    if (frame->file_tag != NULL) {
+        free(frame->file_tag);
+    }
+    free(frame);
+}
+
 void destruir_memoria(t_memoria* memoria) {
     if (!memoria) return;
     if (!list_is_empty(memoria->tabla_frames)){
-        list_destroy_and_destroy_elements(memoria->tabla_frames, free);
+        list_destroy_and_destroy_elements(memoria->tabla_frames, frame_destroy);
     }
+    free(memoria->memoria_interna);
     free(memoria);
 }
 
