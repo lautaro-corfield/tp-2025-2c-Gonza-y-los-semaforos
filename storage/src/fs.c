@@ -50,8 +50,8 @@ fs_t* fs_init(char* mount_path, bool fresh_start) {
     filesystem->num_blocks = filesystem->fs_size / filesystem->block_size;
     filesystem->bitmap = NULL;
     filesystem->files = list_create();
-    filesystem->retardo_operacion = config_get_int_value(config, KEY_RETARDO_OPERACION) / 1000;
-    filesystem->retardo_acceso_bloque = config_get_int_value(config, KEY_RETARDO_ACCESO_BLOQUE) / 1000;
+    filesystem->retardo_operacion = config_get_int_value(config, KEY_RETARDO_OPERACION) * 1000;
+    filesystem->retardo_acceso_bloque = config_get_int_value(config, KEY_RETARDO_ACCESO_BLOQUE) * 1000;
     pthread_mutex_init(&filesystem->mutex_disco_fisico, NULL);
 
     config_destroy(config_sb);

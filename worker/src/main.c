@@ -40,7 +40,7 @@ int main(int argc, char* argv[]) {
 
     loggear_info(resources.base.logger, "Worker listo para recibir queries.");
 
-    retardo_memoria_segundos = config_get_int_value(resources.base.config, KEY_RETARDO_MEMORIA) / 1000;
+    retardo_memoria_segundos = config_get_int_value(resources.base.config, KEY_RETARDO_MEMORIA) * 1000;
 
     bool ejecutando = true;
 
