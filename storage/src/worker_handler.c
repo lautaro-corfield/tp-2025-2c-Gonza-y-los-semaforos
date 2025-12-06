@@ -149,7 +149,7 @@ bool create_file_call(args_operation_t* args) {
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
-    sleep(filesystem->retardo_operacion);
+    usleep(filesystem->retardo_operacion);
     return true;
 }
 
@@ -178,7 +178,7 @@ bool truncate_file_call(args_operation_t* args) {
     t_package *paquete = create_package(response_type, buffer);
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
-    sleep(filesystem->retardo_operacion);
+    usleep(filesystem->retardo_operacion);
     return true;
 }
 
@@ -210,7 +210,7 @@ bool write_to_file_call(args_operation_t* args) {
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
-    sleep(filesystem->retardo_operacion);
+    usleep(filesystem->retardo_operacion);
     return true;
 }
 
@@ -243,7 +243,7 @@ bool read_from_file_call(args_operation_t* args) {
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
     free(lectura);
-    sleep(filesystem->retardo_operacion);
+    usleep(filesystem->retardo_operacion);
     return true;
 }
 
@@ -290,7 +290,7 @@ bool tag_file_call(args_operation_t* args) {
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
-    sleep(filesystem->retardo_operacion);
+    usleep(filesystem->retardo_operacion);
     return true;
 }
 
@@ -323,7 +323,7 @@ bool commit_file_call(args_operation_t* args) {
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
 
-    sleep(filesystem->retardo_operacion);
+    usleep(filesystem->retardo_operacion);
     return true;
 }
 
@@ -352,6 +352,6 @@ bool delete_tag_call(args_operation_t* args) {
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
     
-    sleep(filesystem->retardo_operacion);
+    usleep(filesystem->retardo_operacion);
     return true;
 }

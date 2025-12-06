@@ -282,7 +282,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
                         : espacio_en_pagina;
 
 
-            sleep(retardo_memoria_segundos);
+            usleep(retardo_memoria_segundos);
             memcpy(
                 pagina->data + desde,
                 contenido + contenido_offset,
@@ -351,7 +351,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
                 : espacio_en_pagina;
 
 
-            sleep(retardo_memoria_segundos);
+            usleep(retardo_memoria_segundos);
             memcpy(
                 lectura + contenido_offset, 
                 pagina->data + desde, 
