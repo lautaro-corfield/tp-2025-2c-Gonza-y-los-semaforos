@@ -467,7 +467,10 @@ bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
 
     list_destroy(paginas_por_file_tag);
     //Si no hay paginas modificadas, no hago nada.
-    if (!list_size(paginas_modificadas)) return true;
+    if (!list_size(paginas_modificadas)){
+        list_destroy(paginas_modificadas);        
+        return true;
+    }
 
     for (int i = 0; i < list_size(paginas_modificadas); i++){
         t_frame* pagina = list_get(paginas_modificadas, i);
@@ -476,6 +479,7 @@ bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
             list_destroy(paginas_modificadas);
             return false;
         }
+        pagina->modificada = false;
     }
     list_destroy(paginas_modificadas);
     return true;
@@ -494,6 +498,7 @@ bool flushear_todo(worker_resources_t* res){
             list_destroy(paginas_modificadas);
             return false;
         }
+        pagina->modificada = false;
     }
     list_destroy(paginas_modificadas);
     return true;
