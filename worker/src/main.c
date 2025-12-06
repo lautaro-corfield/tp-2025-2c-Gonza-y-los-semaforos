@@ -80,7 +80,7 @@ int main(int argc, char* argv[]) {
                     loggear_error(resources.base.logger, "## Query %d: Error al flushear File:tag modificados", qc->id);
                 }
 
-                loggear_info(resources.base.logger, "## Query %d: Desalojada por pedido del Master", qc->id);
+                loggear_info(resources.base.logger, "## Query %d: Desalojada por pedido del Master, el motivo es: %s", qc->id, motivo_interrupcion);
 				interrumpir_ejecucion(qc, resources.master_fd, resources.base.logger, motivo_interrupcion);
 
 				ejecutando = false; // Solo para salir del do-while
@@ -427,8 +427,6 @@ bool enviar_instruccion_storage(worker_resources_t* res, t_instruccion * instruc
 
 void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, char* motivo_interrupcion){
     t_buffer* buffer = buffer_create(0);
-    t_modulo modulo = MODULO_WORKER;
-    buffer_add(buffer, &modulo, sizeof(t_modulo));
     buffer_add_int32(buffer, qc->pc);
     buffer_add_string(buffer, motivo_interrupcion ? motivo_interrupcion : "");
 
