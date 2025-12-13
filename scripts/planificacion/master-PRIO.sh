@@ -2,6 +2,6 @@
 
 echo "=== Ejecutando Master en consola ==="
 
-bash -c "cd ../../master; ./bin/master ./src/plani-PRIO.config; exec bash"
+bash -c "cd ../../master; ./bin/master ./src/plani-PRIO.config"
 
 echo "=== Master iniciados ==="

@@ -46,13 +46,8 @@ void* aging(void* arg) {
         bool reemplazo = master_age_query(qc);
 
         if (reemplazo) {
-            free(flag);
             sem_post(&qc->aging_activos);
             return NULL;
         }
     }
-    
-    free(flag);
-    sem_post(&qc->aging_activos);
-    return NULL;
 }
