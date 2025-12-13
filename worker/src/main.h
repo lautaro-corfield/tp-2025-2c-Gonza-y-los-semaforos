@@ -22,6 +22,7 @@ typedef struct {
     int fd;
     bool* interruption_flag;
     char** motivo;
+    bool* ejecutar;
 } interruption_args_t;
 
 typedef struct{

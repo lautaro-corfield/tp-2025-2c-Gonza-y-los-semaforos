@@ -358,7 +358,10 @@ void master_worker_end(worker_t* worker, char* motivo){
         list_add(master->exec, nueva);
         remove_qc_from_list(master->ready, nueva);
 
+        qc_set_estado(nueva, EXEC);
+
     } else {
+        worker_set_query(worker, NULL);
         list_add(master->workers_libres, worker);
     }
     
@@ -426,7 +429,8 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
 
     qc_t* qc_desalojada = interrupt->query_victima;
     qc_t* nueva = interrupt->query_solicitante;
-    
+    free(interrupt);
+        
     bool nueva_qc_a_ejecutar = false;
     
     if (strcmp(motivo, "PRIORIDAD") == 0){

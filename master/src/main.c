@@ -124,6 +124,7 @@ int main(int argc, char* argv[]) {
                 pthread_t thread;
                 pthread_create(&thread, NULL, atender_qc, qc);
                 pthread_detach(thread);
+                eliminar_nuevo_cliente(cliente);
     
                 break;
             }
@@ -144,6 +145,7 @@ int main(int argc, char* argv[]) {
                 t_package* paquete_handshake_ok = create_package(HANDSHAKE_OK, buffer);
                 send_package(*client_fd, paquete_handshake_ok);
                 destroy_package(paquete_handshake_ok);
+                eliminar_nuevo_cliente(cliente);
                 
                 break;
             }
@@ -165,6 +167,7 @@ int main(int argc, char* argv[]) {
                 loggear_info(logger, "Se conecta el puerto Interrupt del Worker %d (fd: %d).", worker->id, *(worker->fd_interruptor)); 
                 
                 master_register_worker(worker);
+                eliminar_nuevo_cliente(cliente);
                 
                 break;
             }
@@ -178,6 +181,7 @@ int main(int argc, char* argv[]) {
 
                 close(*client_fd);
                 free(client_fd);
+                eliminar_nuevo_cliente(cliente);
                 loggear_warning(logger, "Cliente desconocido intentó conectarse. Cerrando conexión.");
                 break;
         }

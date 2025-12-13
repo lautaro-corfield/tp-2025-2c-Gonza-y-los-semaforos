@@ -5,10 +5,12 @@
 t_memoria* MEMORIA_INTERNA = NULL;
 int retardo_memoria_segundos = 0;
 worker_resources_t resources = {0};
-interruption_args_t* int_args = NULL;
+interruption_args_t int_args = {0};
+pthread_t hilo_interrupter;
+bool seguir_ejecutando_interrupciones = true;
 
 void signal_handler(int signum) {
-    if (signum == SIGINT) {
+    if (signum == SIGINT && seguir_ejecutando_interrupciones) {
         loggear_info(resources.base.logger, "Señal SIGINT recibida. Liberando recursos...");
         liberar_recursos(&resources);
         exit(0);
@@ -48,14 +50,14 @@ int main(int argc, char* argv[]) {
     bool interrupcion_flag = false;
     char* motivo_interrupcion = NULL;
 
-    int_args = malloc(sizeof(interruption_args_t));
-    int_args->fd = resources.interrupter_fd;
-    int_args->interruption_flag = &interrupcion_flag;
-    int_args->motivo = &motivo_interrupcion;
 
-    pthread_t hilo_interrupter;
-    pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, int_args);
-    pthread_detach(hilo_interrupter);
+    int_args.fd = resources.interrupter_fd;
+    int_args.interruption_flag = &interrupcion_flag;
+    int_args.motivo = &motivo_interrupcion;
+    int_args.ejecutar = &seguir_ejecutando_interrupciones;
+
+    pthread_create(&hilo_interrupter, NULL, (void*) set_interruption, &int_args);
+    // No hacemos detach para poder hacer join luego
 
 	while (true){
 		qc_t* qc = recibir_query(resources.master_fd, resources.base); //Se queda en espera a que le asignen un QC
@@ -89,8 +91,12 @@ int main(int argc, char* argv[]) {
 			}
 			
 		} while (ejecutando);
-        motivo_interrupcion = NULL;
-        //free(motivo_interrupcion);
+        
+        if (motivo_interrupcion != NULL)
+        {
+            free(motivo_interrupcion);
+            motivo_interrupcion = NULL;
+        }
 	}
     liberar_recursos(&resources);
     return EXIT_SUCCESS;
@@ -434,6 +440,7 @@ void interrumpir_ejecucion(qc_t* qc, int socket_cliente, t_logger* logger, char*
     t_package * paquete = create_package(WORKER_INTERRUPT, buffer);
 
     send_package(socket_cliente, paquete);
+    destroy_package(paquete);
 
 	loggear_info(logger, "Interrupción de ejecucion del QC %s", qc->path);
 	qc_destroy(qc);
@@ -489,7 +496,10 @@ bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
 bool flushear_todo(worker_resources_t* res){
     t_list* paginas_modificadas = obtener_paginas_modificadas(MEMORIA_INTERNA->tabla_frames);
 
-    if (!list_size(paginas_modificadas)) return true;
+    if (!list_size(paginas_modificadas)) {
+        list_destroy(paginas_modificadas);
+        return true;
+    }
 
     for (int i = 0; i<= list_size(paginas_modificadas); i++){
         t_frame* pagina = list_get(paginas_modificadas, i);
@@ -688,13 +698,16 @@ bool realizar_handshake_storage(worker_resources_t * res) {
 void set_interruption(void* args) {
     interruption_args_t* int_args = (interruption_args_t*) args;
     int fd_interrupt = int_args->fd;
-
-    while (true) {
+    
+    while (*(int_args->ejecutar)) {
         t_package* result = recv_package(fd_interrupt);
         if (result != NULL) { 
             *(int_args->motivo) = buffer_read_string(result->buffer);
             *(int_args->interruption_flag) = true;
             destroy_package(result);
+        } else if (*(int_args->ejecutar)) { // Si recv devuelve NULL y no es por cierre programado
+            loggear_warning(resources.base.logger, "Se perdió la conexión de interrupciones con el Master.");
+            break;
         }
     }
 }
@@ -723,11 +736,16 @@ void instruccion_destroy(t_instruccion* inst) {
 }
 
 void liberar_recursos(worker_resources_t* res) {
+    if (seguir_ejecutando_interrupciones) {
+        seguir_ejecutando_interrupciones = false;
+        liberar_conexion(res->interrupter_fd); // Cierra el socket para que recv() en el hilo se desbloquee
+        pthread_join(hilo_interrupter, NULL); // Espera a que el hilo termine
+    }
+
     liberar_conexion(res->master_fd);
     liberar_conexion(res->storage_fd);
     destruir_memoria(MEMORIA_INTERNA);
     if (res->base.config) config_destroy(res->base.config);
-    if (int_args) free(int_args);
     if (res->base.logger) logger_destroy(res->base.logger);
     pthread_mutex_destroy(&res->mutex_interrupcion);
 }

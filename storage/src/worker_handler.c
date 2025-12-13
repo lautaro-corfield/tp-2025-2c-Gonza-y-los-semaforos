@@ -227,7 +227,7 @@ bool read_from_file_call(args_operation_t* args) {
     free(file_tag);
 
     char* lectura = read_block(qc_id, filesystem, file, tag, num_bloque);
-    
+
     op_code response_type = OP_OK;
     t_buffer* buffer = buffer_create(0);
     
@@ -243,6 +243,8 @@ bool read_from_file_call(args_operation_t* args) {
     send_package(args->worker_fd, paquete);
     destroy_package(paquete);
     free(lectura);
+    free(file);
+    free(tag);
     usleep(filesystem->retardo_operacion);
     return true;
 }
