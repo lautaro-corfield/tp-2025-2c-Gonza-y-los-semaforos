@@ -89,7 +89,8 @@ int main(int argc, char* argv[]) {
 			}
 			
 		} while (ejecutando);
-        free(motivo_interrupcion);
+        motivo_interrupcion = NULL;
+        //free(motivo_interrupcion);
 	}
     liberar_recursos(&resources);
     return EXIT_SUCCESS;

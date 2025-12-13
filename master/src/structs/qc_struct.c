@@ -16,7 +16,9 @@ qc_t * qc_create(int* fd_client, char* nombre_archivo, int32_t prioridad){
     new_qc->aging_wait_ms = 0;
     
     pthread_mutex_init(&new_qc->aging_mutex, NULL);
-    new_qc->age_flag = false;
+    new_qc->age_flag = NULL;
+
+    sem_init(&new_qc->aging_activos,0,1);
 
     return new_qc;
 }
@@ -29,7 +31,8 @@ void qc_destroy(qc_t * qc){
     }
 
     if (qc->nombre_archivo != NULL) free(qc->nombre_archivo);
-
+    if (qc->age_flag != NULL) free(qc->age_flag);
+    
     pthread_mutex_destroy(&qc->estado_mutex);
     pthread_mutex_destroy(&qc->aging_mutex);    
 
@@ -71,7 +74,10 @@ void qc_set_estado(qc_t* qc, estado_t estado){
     
     if (estado != READY){
         pthread_mutex_lock(&qc->aging_mutex);
-        qc->age_flag = true; // FLAG PARA INDICAR QC paso a ready. -> Terminar Aging
+        if (qc->age_flag != NULL) {
+            *(qc->age_flag) = true; // FLAG PARA INDICAR QC paso a ready. -> Terminar Aging
+            qc->age_flag = NULL;
+        }
         pthread_mutex_unlock(&qc->aging_mutex);
     }
     
@@ -114,5 +120,3 @@ int qc_get_pc(qc_t* qc){
 
     return pc;
 }
-
-

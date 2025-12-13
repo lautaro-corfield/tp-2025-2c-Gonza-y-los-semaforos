@@ -11,19 +11,34 @@ void* aging(void* arg) {
     }
 
     int aging_ms = master_aging_time();
-
     if (aging_ms <= 0) {
         return NULL;
     }
+    
+    bool* flag = malloc(sizeof(bool));
+    *flag = false;
+
+    sem_wait(&qc->aging_activos); // Tomo el semaforo para evitar que finalice la QC mientras hace aging
+
+    pthread_mutex_lock(&qc->aging_mutex);
+    qc->age_flag = flag;
+    pthread_mutex_unlock(&qc->aging_mutex);
 
     while (true)
     {
+        // if (qc_get_prioridad(qc) == 0)
+        // {
+        //     free(flag);
+        //     return NULL;
+        // }
+        
         usleep(aging_ms * 1000);
 
         pthread_mutex_lock(&qc->aging_mutex);
-        if (qc->age_flag){
-            qc->age_flag = false;
+        if (*flag){
             pthread_mutex_unlock(&qc->aging_mutex);
+            free(flag);
+            sem_post(&qc->aging_activos);
             return NULL;
         } 
         pthread_mutex_unlock(&qc->aging_mutex);
@@ -31,9 +46,13 @@ void* aging(void* arg) {
         bool reemplazo = master_age_query(qc);
 
         if (reemplazo) {
+            free(flag);
+            sem_post(&qc->aging_activos);
             return NULL;
         }
     }
     
+    free(flag);
+    sem_post(&qc->aging_activos);
     return NULL;
 }

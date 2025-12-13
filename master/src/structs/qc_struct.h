@@ -33,7 +33,8 @@ typedef struct qc {
     estado_t estado;
     bool conectado;
 
-    bool age_flag;
+    bool* age_flag;
+    sem_t aging_activos;
 
     uint32_t aging_wait_ms;
     

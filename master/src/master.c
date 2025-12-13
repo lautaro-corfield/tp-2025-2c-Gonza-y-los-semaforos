@@ -95,7 +95,7 @@ qc_t* next_query_prioridades(){
     qc_t* mejor = list_get(master->ready, 0);
     for (int i = 1; i < ready_count; i++) {
         qc_t* candidata = list_get(master->ready, i);
-        if (candidata->prioridad < mejor->prioridad) {
+        if (qc_get_prioridad(candidata) < qc_get_prioridad(mejor)) {
             mejor = candidata;
         }
     }
@@ -211,7 +211,7 @@ void master_worker_disconnected(worker_t* worker){
 
     if (qc != NULL) {
         t_buffer* buffer = buffer_create(0);
-        buffer_add_string(buffer, "DESCONEXION");
+        buffer_add_string(buffer, "DESCONEXION DEL WORKER");
         t_package* paquete = create_package(END_QUERY, buffer);
         send_package(*(qc->fd), paquete);
         destroy_package(paquete);
@@ -226,7 +226,8 @@ bool master_age_query(qc_t* qc){
     if (qc == NULL) return true;
 
     int prioridad_anterior = qc_age(qc);
-    loggear_info(logger,"##%d Cambio de prioridad: %d - %d",qc->id,prioridad_anterior,qc_get_prioridad(qc));
+    int prioridad_actual = qc_get_prioridad(qc);
+    loggear_info(logger,"##%d Cambio de prioridad: %d - %d",qc->id,prioridad_anterior,prioridad_actual);
 
     qc_t* victima = master_obtener_victima(qc);
     
@@ -280,9 +281,12 @@ void master_new_query(qc_t* qc) {
         if (victima != NULL && victima->worker_asignado != NULL) {
             request_interrupt(victima->worker_asignado, "PRIORIDAD");
         } else {
-            pthread_t thread;
-            pthread_create(&thread,NULL,aging,qc);
-            pthread_detach(thread);
+            if (qc_get_prioridad(qc) > 0)
+            {
+                pthread_t thread;
+                pthread_create(&thread,NULL,aging,qc);
+                pthread_detach(thread);
+            }
         }
     }
 }
@@ -303,12 +307,13 @@ qc_t* master_obtener_victima(qc_t* nueva) {
     for (int i = 0; i < exec_count; i++) {
         qc_t* candidata = list_get(master->exec, i);
         if (candidata == NULL) continue;
-        if (victima == NULL || candidata->prioridad > victima->prioridad) {
+        
+        if (victima == NULL || qc_get_prioridad(candidata) > qc_get_prioridad(victima)) {
             victima = candidata;
         }
     }
-
-    if (victima == NULL || victima->prioridad < nueva->prioridad) {
+    
+    if (victima == NULL || qc_get_prioridad(victima) <= qc_get_prioridad(nueva)) {
         pthread_mutex_unlock(&master->mutex_lista_queries);
         pthread_mutex_unlock(&master->mutex_lista_workers);
         return NULL;
@@ -316,6 +321,8 @@ qc_t* master_obtener_victima(qc_t* nueva) {
 
     remove_qc_from_list(master->exec, victima);
     qc_set_estado(victima, INTERRUPTED);
+
+    //remove_qc_from_list(master->ready, nueva); //No setteo estado por que por mas que este esperando sigue en ready
 
     master_create_interrupt(victima, nueva);
 
@@ -380,7 +387,7 @@ void master_worker_end(worker_t* worker, char* motivo){
         send_package(*(worker->fd_principal), paquete_exec);
         destroy_package(paquete_exec);
     
-        loggear_info(logger,"## Se envía la Query %d (%d) al Worker %d",nueva->id,nueva->prioridad,worker->id);
+        loggear_info(logger,"## Se envía la Query %d (%d) al Worker %d",nueva->id,qc_get_prioridad(nueva),worker->id);
     }
 
 }
@@ -392,6 +399,31 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
     pthread_mutex_lock(&master->mutex_lista_queries);
 
     interrupt_t* interrupt = master_get_interrupt(worker);
+
+    if (interrupt == NULL){ //Aca hay dos opciones: Priorizamos a la ejecucion actual o evaluamos prioridades. Actual: EXEC
+        pthread_mutex_unlock(&master->mutex_lista_queries);
+        pthread_mutex_unlock(&master->mutex_lista_workers);
+        qc_t* qc_actual = worker_get_query(worker);
+        if (qc_actual != NULL){
+            loggear_warning(logger,"## No se encontró interrupción para el Worker %d - QC Actual %d vuelve a ejecución",worker->id,qc_actual->id);
+            qc_set_pc(qc_actual, pc);
+        
+            loggear_info(logger,"## Se envía la Query %d (%d) al Worker %d",qc_actual->id,qc_get_prioridad(qc_actual),worker->id);
+            t_buffer* buffer = buffer_create(0);
+            buffer_add_string(buffer, qc_actual->nombre_archivo);
+            buffer_add_int32(buffer, qc_actual->pc);
+            buffer_add_int32(buffer, qc_actual->id);
+            
+            t_package* paquete = create_package(QUERY_REQUEST, buffer);
+            send_package(*(worker->fd_principal), paquete);
+            destroy_package(paquete);
+        
+        } else {
+            loggear_warning(logger,"## No se encontró interrupción para el Worker %d - Sin QC Actual. Worker libre",worker->id);
+        }
+        return;
+    }
+
     qc_t* qc_desalojada = interrupt->query_victima;
     qc_t* nueva = interrupt->query_solicitante;
     
@@ -410,6 +442,9 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
 
         qc_set_estado(nueva, EXEC);
         qc_set_worker(nueva, worker);
+
+        
+        remove_qc_from_list(master->ready, nueva);
         list_add(master->exec, nueva);
         
         worker_set_query(worker, nueva);
@@ -443,10 +478,11 @@ void master_worker_interrupted(worker_t* worker,int pc, char* motivo){
     
     pthread_mutex_unlock(&master->mutex_lista_workers);
     pthread_mutex_unlock(&master->mutex_lista_queries);
-
-    loggear_info(logger,"## Se desaloja la Query %d (%d) del Worker %d - Motivo: %s",qc_desalojada->id,qc_desalojada->prioridad,worker->id,motivo);
+    
+    loggear_info(logger,"## Se desaloja la Query %d (%d) del Worker %d - Motivo: %s",qc_desalojada->id,qc_get_prioridad(qc_desalojada),worker->id,motivo);
     
     if (nueva_qc_a_ejecutar){
+        loggear_info(logger,"## Se envía la Query %d (%d) al Worker %d",nueva->id,qc_get_prioridad(nueva),worker->id);
         t_buffer* buffer = buffer_create(0);
         buffer_add_string(buffer, nueva->nombre_archivo);
         buffer_add_int32(buffer, nueva->pc);
