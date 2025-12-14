@@ -1073,15 +1073,23 @@ char* read_block(int qc_id, fs_t* filesystem, char* file_name, char* tag_name, i
     t_tag* tag = _file_get_tag(file, tag_name);
 
     if (tag == NULL){
-        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
         pthread_mutex_unlock(&file->mutex);
+        loggear_error(logger, "La tag %s no existe en el archivo %s.", tag_name, file_name);
         return NULL;
     }
 
+    if (list_size(tag->bloques_logicos) <= numero_bloque_logico)
+    {
+        pthread_mutex_unlock(&file->mutex);
+        loggear_error(logger, "El bloque lógico %d no existe en %s:%s.", numero_bloque_logico, file_name, tag_name);
+        return NULL;
+    }
+    
     char* path_bloque_logico = list_get(tag->bloques_logicos, numero_bloque_logico);
 
     //Obtengo bloque físico, como los bloques lógicos son hardlinks al físico: 
 
+    
 
     FILE *f = fopen(path_bloque_logico, "rb");
     if (!f) {

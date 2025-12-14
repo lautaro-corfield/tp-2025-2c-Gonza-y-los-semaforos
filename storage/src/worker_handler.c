@@ -234,7 +234,7 @@ bool read_from_file_call(args_operation_t* args) {
     if (lectura == NULL)
     {
         response_type = OP_ERROR;
-        lectura = "Error leyendo bloque";
+        lectura = strdup("Error leyendo bloque");
     }
     
     buffer_add(buffer, lectura, filesystem->block_size);
