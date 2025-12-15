@@ -502,7 +502,7 @@ bool flushear_todo(worker_resources_t* res){
         return true;
     }
 
-    for (int i = 0; i< list_size(paginas_modificadas); i++){
+    for (int i = 0; i < list_size(paginas_modificadas); i++){
         t_frame* pagina = list_get(paginas_modificadas, i);
         bool resultado = enviar_pagina_storage(res, pagina);
 
