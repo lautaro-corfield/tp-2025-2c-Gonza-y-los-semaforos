@@ -280,7 +280,7 @@ bool ejecutar_instruccion(worker_resources_t* res, t_instruccion* instruccion, i
                     pagina = obtener_pagina_por_file_tag_y_numero(file_tag, i);   
                 }
             }
-
+            
             int desde = (i == pagina_inicial) ? offset_inicial : 0;
             int espacio_en_pagina = tamanio_frame - desde;
 
@@ -488,6 +488,7 @@ bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
             return false;
         }
         pagina->modificada = false;
+        pagina->ultima_referencia = now_ns();
     }
     list_destroy(paginas_modificadas);
     return true;
@@ -510,6 +511,7 @@ bool flushear_todo(worker_resources_t* res){
             return false;
         }
         pagina->modificada = false;
+        pagina->ultima_referencia = now_ns();
     }
     list_destroy(paginas_modificadas);
     return true;

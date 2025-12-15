@@ -227,7 +227,7 @@ t_list* obtener_list_frames(){
     bool _ordenar_por_numero_frame(void* a, void* b) {
 	    t_frame* frame_a = (t_frame*) a;
 	    t_frame* frame_b = (t_frame*) b;
-	    return frame_a->numero_frame > frame_b->numero_frame ? true : false;
+	    return frame_a->numero_frame < frame_b->numero_frame ? true : false;
 	};
     
     return list_sorted(MEMORIA_INTERNA->tabla_frames, _ordenar_por_numero_frame);
