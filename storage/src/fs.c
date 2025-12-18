@@ -882,7 +882,7 @@ bool commit(int qc_id, fs_t* filesystem, const char* file_name, const char* tag_
             char* path_fisico = string_from_format("%s/%s", filesystem->paths.pysical_blocks_path, bloque_fisico_coincidente);
             int resultado = link(path_fisico, bloque_logico);
 
-            if (resultado !== 0){
+            if (resultado != 0){
                 loggear_error(logger, "Fallo link");
                 return false;
             }
@@ -1041,7 +1041,7 @@ bool write_block(int qc_id, fs_t* filesystem, char* file_name, char* tag_name, i
 
         int resultado = link(obtener_ruta_archivo_fisico(filesystem, nro_bloque_fisico), bloque_logico_path);
 
-        if (resultado !== 0){
+        if (resultado != 0){
             loggear_error(logger, "Fallo link");
             return false;
         }
