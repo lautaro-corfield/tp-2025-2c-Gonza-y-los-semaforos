@@ -511,7 +511,6 @@ bool flushear_todo(worker_resources_t* res){
             return false;
         }
         pagina->modificada = false;
-        pagina->ultima_referencia = now_ns();
     }
     list_destroy(paginas_modificadas);
     return true;

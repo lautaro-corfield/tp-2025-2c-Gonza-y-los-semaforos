@@ -1,5 +1,7 @@
 #include <memory.h>
 
+static int puntero_clock = 0;
+
 t_memoria* inicializar_memoria(worker_resources_t *res, int tamanio_total) {
     int tamanio_frame = res->tam_pagina;
 
@@ -247,22 +249,28 @@ t_frame* reemplazo_lru(){
     return frame;
 }
 
-t_frame* reemplazo_clock_modificado(){   
+t_frame* reemplazo_clock_modificado() {   
     t_list* tabla_frames = obtener_list_frames();
+    int total_frames = list_size(tabla_frames);
     
-    while(true){
-        for (int i = 0; i < list_size(tabla_frames); i++) {
-            t_frame* frame = list_get(tabla_frames, i);
+    while(true) {
+        for (int i = 0; i < total_frames; i++) {
+            int index = (puntero_clock + i) % total_frames;
+            t_frame* frame = list_get(tabla_frames, index);
             if (!frame->en_uso && !frame->modificada) {
-                list_destroy(tabla_frames);
+                puntero_clock = (index + 1) % total_frames;
+                printf("Ultimo puntero %d", puntero_clock);
                 return frame;
             }
         }
 
-        for (int i = 0; i < list_size(tabla_frames); i++) {
-            t_frame* frame = list_get(tabla_frames, i);
-            if (!frame->en_uso && frame->modificada){
-                list_destroy(tabla_frames);
+        for (int i = 0; i < total_frames; i++) {
+            int index = (puntero_clock + i) % total_frames;
+            t_frame* frame = list_get(tabla_frames, index);
+            
+            if (!frame->en_uso && frame->modificada) {
+                puntero_clock = (index + 1) % total_frames;
+                printf("Ultimo puntero %d", puntero_clock);
                 return frame;
             }
             frame->en_uso = false;
