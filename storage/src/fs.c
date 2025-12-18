@@ -880,7 +880,13 @@ bool commit(int qc_id, fs_t* filesystem, const char* file_name, const char* tag_
             
             // Creamos el nuevo hard link al bloque físico ya existente (deduplicación).
             char* path_fisico = string_from_format("%s/%s", filesystem->paths.pysical_blocks_path, bloque_fisico_coincidente);
-            link(path_fisico, bloque_logico);
+            int resultado = link(path_fisico, bloque_logico);
+
+            if (resultado !== 0){
+                loggear_error(logger, "Fallo link");
+                return false;
+            }
+            
             free(path_fisico);
             
             loggear_info(logger, "##QC %d - %s:%s Bloque Lógico %06d.dat se reasigna de block%04d.dat a %s", qc_id, file_name, tag_name, i, nro_bloque_fisico_viejo, bloque_fisico_coincidente);
@@ -1033,7 +1039,12 @@ bool write_block(int qc_id, fs_t* filesystem, char* file_name, char* tag_name, i
 
         loggear_info(logger, "##QC %d - %s:%s Se eliminó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, numero_bloque_logico , bloque_fisico_viejo);
 
-        link(obtener_ruta_archivo_fisico(filesystem, nro_bloque_fisico), bloque_logico_path);
+        int resultado = link(obtener_ruta_archivo_fisico(filesystem, nro_bloque_fisico), bloque_logico_path);
+
+        if (resultado !== 0){
+            loggear_error(logger, "Fallo link");
+            return false;
+        }
 
         loggear_info(logger, "##QC %d - %s:%s Se agregó el hard link del bloque lógico %06d.dat al bloque físico block%04d.dat", qc_id, file_name, tag_name, numero_bloque_logico , nro_bloque_fisico);
     }
