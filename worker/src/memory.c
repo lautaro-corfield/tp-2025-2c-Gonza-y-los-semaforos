@@ -259,7 +259,6 @@ t_frame* reemplazo_clock_modificado() {
             t_frame* frame = list_get(tabla_frames, index);
             if (!frame->en_uso && !frame->modificada) {
                 puntero_clock = (index + 1) % total_frames;
-                printf("Ultimo puntero %d", puntero_clock);
                 return frame;
             }
         }
@@ -270,7 +269,6 @@ t_frame* reemplazo_clock_modificado() {
             
             if (!frame->en_uso && frame->modificada) {
                 puntero_clock = (index + 1) % total_frames;
-                printf("Ultimo puntero %d", puntero_clock);
                 return frame;
             }
             frame->en_uso = false;

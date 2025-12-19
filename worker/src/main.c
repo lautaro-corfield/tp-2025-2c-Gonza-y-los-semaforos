@@ -488,7 +488,6 @@ bool ejecutar_flush(worker_resources_t* res, t_instruccion* instruccion){
             return false;
         }
         pagina->modificada = false;
-        pagina->ultima_referencia = now_ns();
     }
     list_destroy(paginas_modificadas);
     return true;
