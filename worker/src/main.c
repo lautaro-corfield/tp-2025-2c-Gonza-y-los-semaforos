@@ -702,8 +702,10 @@ void set_interruption(void* args) {
     while (*(int_args->ejecutar)) {
         t_package* result = recv_package(fd_interrupt);
         if (result != NULL) { 
+            pthread_mutex_lock(&resources.mutex_interrupcion);
             *(int_args->motivo) = buffer_read_string(result->buffer);
             *(int_args->interruption_flag) = true;
+            pthread_mutex_unlock(&resources.mutex_interrupcion);
             destroy_package(result);
         } else if (*(int_args->ejecutar)) { // Si recv devuelve NULL y no es por cierre programado
             loggear_warning(resources.base.logger, "Se perdió la conexión de interrupciones con el Master.");
